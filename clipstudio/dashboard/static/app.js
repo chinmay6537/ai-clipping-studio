@@ -29,13 +29,15 @@ async function loadSummary() {
   const c = s.counts || {};
   $("#count-review").textContent = (c.review || 0) + (c.rendering || 0) + (c.failed_qa || 0) || "";
   $("#count-approved").textContent = (c.approved || 0) + (c.posted || 0) || "";
+  $("#count-dropped").textContent = (c.dropped || 0) + (c.blocked || 0) || "";
   const capChips = s.languages.map((lang) => {
     const n = s.approved_today[lang] || 0;
     return `<span class="stat ${n > s.daily_cap ? "bad" : ""}">${lang === "en" ? "EN" : "Hinglish"} today ${n}/${s.daily_cap}</span>`;
   }).join("");
   const spend = s.spend_cap_usd ? `$${s.spend_today_usd.toFixed(2)} / $${s.spend_cap_usd.toFixed(2)}` : `$${s.spend_today_usd.toFixed(2)}`;
   $("#stats").innerHTML = `${capChips}<span class="stat">AI today ${spend}</span>` +
-    `<span class="stat ${s.watcher_running ? "good" : "bad"}">${s.watcher_running ? `Watching ${s.streams}` : "Watcher off"}</span>`;
+    `<span class="stat ${s.watcher_running ? "good" : "bad"}">${s.watcher_running ? `Watching ${s.streams}` : "Watcher off"}</span>` +
+    `<span class="stat ${s.disk_free_gb < s.disk_min_gb * 2 ? "bad" : ""}">Disk ${s.disk_free_gb} GB free</span>`;
 }
 
 // ---- tabs --------------------------------------------------------------------
@@ -43,7 +45,7 @@ function showTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
-  ({ review: loadReview, approved: loadApproved, campaigns: loadCampaigns, streams: loadStreams })[tab]();
+  ({ review: loadReview, approved: loadApproved, dropped: loadDropped, campaigns: loadCampaigns, streams: loadStreams })[tab]();
 }
 
 // ---- review ---------------------------------------------------------------------
@@ -55,6 +57,12 @@ function chipsFor(clip) {
   if (clip.channel) chips.push(`<span class="chip">${esc(clip.platform)}/${esc(clip.channel)}</span>`);
   chips.push(`<span class="chip">${clip.language === "en" ? "English" : "Hinglish"}</span>`);
   if (clip.campaign) chips.push(`<span class="chip warn">Campaign: ${esc(clip.campaign.name)}</span>`);
+  if (clip.critic && clip.critic.overall != null) {
+    const sc = Object.entries(clip.critic.scores).map(([k, v]) => `${k.replaceAll("_", " ")} ${v}`).join(", ");
+    chips.push(`<span class="chip ${clip.critic.overall >= 7 ? "good" : "bad"}" title="${esc(sc)}">Critic ${clip.critic.overall}/10${clip.critic.re_edited ? " (re-edited)" : ""}</span>`);
+  } else if (clip.critic && clip.critic.skipped) {
+    chips.push(`<span class="chip" title="${esc(clip.critic.skipped)}">Critic skipped</span>`);
+  }
   chips.push(clip.qa_passed ? `<span class="chip good">QA passed</span>`
     : `<span class="chip bad" title="${esc(clip.qa_failed.join(", "))}">QA failed: ${esc(clip.qa_failed.join(", "))}</span>`);
   return chips.join("");
@@ -84,6 +92,7 @@ function reviewCard(clip, index) {
     <div class="body">
       <div class="chips">${chipsFor(clip)}</div>
       ${clip.why ? `<p class="why">${esc(clip.why)}</p>` : ""}
+      ${clip.critic && clip.critic.summary ? `<p class="why">Critic: ${esc(clip.critic.summary)}</p>` : ""}
       ${clip.error ? `<p class="error">${esc(clip.error)}</p>` : ""}
       <fieldset class="hooks" ${rendering || !clip.can_fix ? "disabled" : ""}><legend>Hook</legend>${hooks}</fieldset>
       <div><div class="label">Post to</div><div class="platforms">${platforms}</div></div>
@@ -319,6 +328,29 @@ $("#approved-list").addEventListener("submit", async (e) => {
     toast("Saved");
     loadApproved();
   } catch (err) { toast(err.message, 6000); }
+});
+
+// ---- dropped ----------------------------------------------------------------------------
+async function loadDropped() {
+  const clips = await api("/api/clips?status=dropped");
+  const box = $("#dropped-list");
+  box.innerHTML = clips.length ? clips.map((clip) => `
+    <article class="card" data-id="${clip.id}">
+      <div class="videobox"><video src="/api/clips/${clip.id}/video?v=${clip.version}" muted loop playsinline preload="metadata" controls></video></div>
+      <div class="body">
+        <div class="chips">${chipsFor(clip)}<span class="chip ${clip.status === "blocked" ? "bad" : "warn"}">${clip.status}</span></div>
+        <p class="why">${esc(clip.reject_reason || "")}</p>
+        ${clip.status === "dropped" ? `<div class="actions"><button class="secondary" data-act="restore">Send to review anyway</button></div>` : ""}
+      </div>
+    </article>`).join("") : `<p class="empty">Nothing dropped. Clips the AI critic rejects show up here.</p>`;
+  setupVideos(box);
+}
+
+$("#dropped-list").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-act]")?.dataset.act !== "restore") return;
+  const card = cardOf(e.target);
+  try { await post(`/api/clips/${card.dataset.id}/restore`, {}); toast("Back in the review queue"); loadDropped(); loadSummary(); }
+  catch (err) { toast(err.message, 6000); }
 });
 
 // ---- campaigns ----------------------------------------------------------------------

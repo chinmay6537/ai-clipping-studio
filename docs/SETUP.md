@@ -71,7 +71,8 @@ so don't share it.
 
 | | |
 |---|---|
-| Disk | Each watched stream keeps ~10 minutes of video (~250 MB). Each detected moment keeps a ~20 MB window file in `data/windows/` - delete old ones by hand for now. The watcher stops adding streams below 3 GB free. |
+| Disk | Each watched stream keeps ~10 minutes of video (~250 MB). Old windows, VOD downloads, rejected clips and export packs are deleted automatically (ages under `storage:` in `config.yaml`). Run `python -m clipstudio cleanup --dry-run` to see what would go. The watcher stops adding streams below 3 GB free; the dashboard header shows free space. |
+| AI critic | With a Claude key, every finished clip is scored (hook, first second, payoff, pacing, polish). Below 7/10 it is re-edited once, then dropped; anything unsafe is blocked. Both appear in the **Dropped** tab - you can send a dropped clip back to review. Each critique costs about one US cent. |
 | Laptop sleep | Recording stops if the Mac sleeps. Keep it plugged in and run `caffeinate -i` in another terminal while watching. |
 | Where things are | Clips: `out/clips/`. Export packs: `out/export/<date>/`. Database: `data/studio.db`. Stream status: `data/health.json`. |
 | Logs | Everything prints in the terminal running `run`. A stream's recorder errors are in `data/buffers/<stream>/s000/recorder.log`. |
@@ -82,6 +83,8 @@ so don't share it.
 - **Phone can't open the dashboard** - both devices must be on the same Wi-Fi; allow incoming connections
   for Python if macOS asks; some guest/office networks block device-to-device traffic.
 - **A stream shows "ended" immediately** - the streamer is offline, or the link is wrong.
-- **Chat shows "—"** - Kick and YouTube chat are not read yet (audio-only detection for those).
+- **Chat shows "—"** - Kick and YouTube chat are not read yet (audio-only detection for those). Kick's
+  official chat API only delivers messages to a public web address (webhooks), which needs a server -
+  it comes with the VPS move.
 - **No clips for a long time** - quiet streams produce no moments, which is correct. To check the
   pipeline works, lower `detect.threshold` in `config.yaml` temporarily.

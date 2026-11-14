@@ -25,7 +25,7 @@ zero rejected campaign submissions and zero account warnings.
 | Evening (Hindi set) | Post Hinglish clips 7-11 pm IST. |
 | Late night / early morning (English set) | Post English clips for US/UK evenings (roughly 11 pm - 7 am IST). |
 | After posting | Paste each post link into **Mark posted**, then submit campaign clips on the campaign page right away. |
-| End of day | Glance at what got approved vs rejected and why. Delete old files in `data/windows/` if disk is low. |
+| End of day | Glance at what got approved vs rejected and why, and at the **Dropped** tab: if the critic keeps dropping clips you would have posted, lower `qa.critic_min_score` a little. |
 
 ## Posting rules (account safety = money safety)
 
@@ -55,5 +55,6 @@ zero rejected campaign submissions and zero account warnings.
 | Too few clips | Lower `detect.threshold` a little (e.g. 3.0 -> 2.6), or add busier streams. |
 | Too many bad clips | Raise `detect.min_virality` (e.g. 60 -> 70). |
 | Hooks feel samey | Reject with "hook doesn't fit"; the rotation memory blocks reused wording for 14 days. |
-| Disk filling up | Delete old `data/windows/` files; lower `watch.max_streams`. |
+| Disk filling up | `python -m clipstudio cleanup`; shorten the ages under `storage:`; lower `watch.max_streams`. |
+| Critic drops too much / too little | Adjust `qa.critic_min_score` (default 7.0). |
 | AI spend near the cap | Fine - the cap protects the budget. Raise `llm.daily_cap_usd` only if clip quality is worth it. |

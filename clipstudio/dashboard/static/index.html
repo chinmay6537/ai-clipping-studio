@@ -16,6 +16,7 @@
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="review" aria-selected="true">Review <span class="count" id="count-review"></span></button>
   <button role="tab" data-tab="approved" aria-selected="false">Approved <span class="count" id="count-approved"></span></button>
+  <button role="tab" data-tab="dropped" aria-selected="false">Dropped <span class="count" id="count-dropped"></span></button>
   <button role="tab" data-tab="campaigns" aria-selected="false">Campaigns</button>
   <button role="tab" data-tab="streams" aria-selected="false">Streams</button>
 </nav>
@@ -30,6 +31,11 @@
 
   <section id="tab-approved" class="tab" hidden>
     <div id="approved-list" class="cards"></div>
+  </section>
+
+  <section id="tab-dropped" class="tab" hidden>
+    <p class="hint">Clips the AI critic scored too low (you can overrule it) or the safety check blocked (cannot be posted).</p>
+    <div id="dropped-list" class="cards"></div>
   </section>
 
   <section id="tab-campaigns" class="tab" hidden>

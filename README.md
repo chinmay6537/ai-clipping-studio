@@ -11,7 +11,11 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
 
 Every source goes through the same stages: detect -> AI select -> story cut -> hook + AI voice ->
-captions, layout, punch-ins -> 9:16 render -> QA (technical, originality, campaign rules) -> review.
+captions, layout, punch-ins -> 9:16 render -> QA (technical, originality, campaign rules) ->
+AI critic (scores the finished clip, one automatic re-edit, safety check) -> review.
+
+Old video files are cleaned up automatically (every 30 minutes while watching, or
+`python -m clipstudio cleanup`); nothing a clip in review still needs is ever deleted.
 
 Guides: [docs/SETUP.md](docs/SETUP.md) (keys, first run, phone access) and
 [docs/PLAYBOOK.md](docs/PLAYBOOK.md) (launch-week routine, posting rules).
@@ -76,7 +80,8 @@ so everything runs, but clip choice is much less smart.
 | `hooks/library.yaml` | 100 hook templates (English + Hinglish) |
 | `clipstudio/hooks/` | Picks 3 archetypes per clip, AI fills them from clip facts, rotation memory |
 | `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, voiceover, the ffmpeg render |
-| `clipstudio/qa/` | Technical checks on the file + the originality checklist |
+| `clipstudio/qa/` | Technical checks, originality checklist, AI critic + safety check |
+| `clipstudio/maintenance.py` | Disk cleanup |
 | `clipstudio/writer/` | Title, caption, hashtags, pinned question; final text per platform |
 | `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
 | `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) |

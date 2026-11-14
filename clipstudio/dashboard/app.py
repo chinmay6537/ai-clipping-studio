@@ -183,8 +183,19 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             "campaign": campaign.as_dict() if campaign else None,
             "platforms": dbmod.loads(row["platforms"], []) or [], "has_export": bool(row["export_path"]),
             "reject_reason": row["reject_reason"], "posts": posts, "error": fix_errors.get(row["id"], ""),
+            "critic": critic_json(row),
             "created_at": row["created_at"], "approved_at": row["approved_at"],
         }
+
+    def critic_json(row) -> dict | None:
+        data = dbmod.loads(row["critic"], None)
+        if not data:
+            return None
+        if "skipped" in data:
+            return {"skipped": data["skipped"]}
+        last = (data.get("attempts") or [{}])[-1]
+        return {"overall": data.get("overall"), "scores": last.get("scores", {}), "summary": last.get("summary", ""),
+                "issues": last.get("issues", []), "re_edited": len(data.get("attempts") or []) > 1}
 
     def midnight() -> float:
         now = time.localtime()
@@ -198,7 +209,9 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         approved_today = dict(conn.execute(
             "SELECT language, COUNT(*) FROM clips WHERE approved_at >= ? GROUP BY language", (midnight(),)).fetchall())
         health = read_health()
+        from ..maintenance import disk_free_gb
         return {"counts": counts, "approved_today": approved_today,
+                "disk_free_gb": disk_free_gb(cfg), "disk_min_gb": float(cfg.get("watch.min_free_gb", 3)),
                 "daily_cap": int(cfg.get("publish.daily_cap", 3)),
                 "spend_today_usd": round(dbmod.spend_today_usd(conn), 4),
                 "spend_cap_usd": float(cfg.get("llm.daily_cap_usd", 0) or 0),
@@ -229,7 +242,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
     def list_clips(status: str = "review", limit: int = 100):
         conn = db()
         statuses = {"review": ("review", "rendering", "failed_qa"), "approved": ("approved", "posted"),
-                    "rejected": ("rejected",)}.get(status, (status,))
+                    "rejected": ("rejected",), "dropped": ("dropped", "blocked")}.get(status, (status,))
         marks = ",".join("?" for _ in statuses)
         order = "approved_at DESC" if status == "approved" else "id DESC"
         rows = conn.execute(f"SELECT * FROM clips WHERE status IN ({marks}) ORDER BY {order} LIMIT ?",
@@ -296,6 +309,19 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         clip_row(conn, clip_id)
         dbmod.update(conn, "clips", clip_id, status="rejected", reject_reason=body.reason[:200])
         hook_engine.forget(conn, clip_id)               # its hook never reached an audience: free it again
+        return {"ok": True}
+
+    @app.post("/api/clips/{clip_id}/restore")
+    def restore(clip_id: int):
+        """Overrules the AI critic: a dropped clip goes back to the review queue.
+        Clips blocked by the safety check stay blocked."""
+        conn = db()
+        row = clip_row(conn, clip_id)
+        if row["status"] == "blocked":
+            raise HTTPException(400, "blocked by the safety check - this clip cannot be posted")
+        if row["status"] != "dropped":
+            raise HTTPException(400, "only clips the critic dropped can be sent back to review")
+        dbmod.update(conn, "clips", clip_id, status="review", reject_reason=None)
         return {"ok": True}
 
     @app.post("/api/clips/{clip_id}/fix")

@@ -202,6 +202,13 @@ voice:
 qa:
   min_edit_events: 3            # punch-ins + jump cuts + cold open + hook must add up to this
   require_voice: true           # own-channel clips need a voice/commentary line (originality)
+  # AI critic (needs Claude): watches the finished clip, scores it, checks safety.
+  critic: true
+  critic_min_score: 7.0         # average of 5 scores (1-10); below = one automatic re-edit, then dropped
+  critic_auto_fix: true         # let the critic apply its suggested fixes once
+  critic_max_trim: 8            # seconds the critic may cut from either end
+  critic_frames: 8              # frames it sees (the first frame is always included)
+  critic_frame_width: 405       # smaller frames = cheaper (405x720 for a 9:16 clip)
 
 # ---------------------------------------------------------------------
 # Publishing (Phase 1: export packs you post by hand; APIs come later)
@@ -222,6 +229,17 @@ publish:
     tiktok: 5
     instagram: 5                # Instagram has limited posts to 5 hashtags since Dec 2025 - raise if that changes
     x: 2
+
+# ---------------------------------------------------------------------
+# Disk cleanup (runs every half hour while watching, or: python -m clipstudio cleanup)
+# Nothing a clip waiting for review still needs is ever deleted.
+# ---------------------------------------------------------------------
+storage:
+  cleanup_every_minutes: 30
+  keep_windows_days: 2          # footage windows around live moments
+  keep_vod_days: 2              # VOD audio + sections
+  keep_discarded_days: 3        # renders of rejected / dropped / blocked clips
+  keep_exports_days: 14         # export packs (and the approved clip's render)
 
 # ---------------------------------------------------------------------
 # Review dashboard

@@ -101,6 +101,7 @@ class LiveManager:
         self.discovery = bool(want and self.helix is not None)
         self._next_tick: dict[str, float] = {}
         self._next_discovery = 0.0
+        self._next_cleanup = 0.0
         self._ended: dict[str, float] = {}               # key -> when it ended (avoid instant re-adding)
         self._stop = threading.Event()
 
@@ -217,13 +218,29 @@ class LiveManager:
             if watcher.status == "ended":
                 self._ended[key] = now
                 self.remove(key, "stream ended or link unavailable")
+        self.maintain(now)
         self.write_health()
+
+    def maintain(self, now: float) -> None:
+        """Periodic disk cleanup, so a long launch week never fills the disk."""
+        if now < self._next_cleanup:
+            return
+        self._next_cleanup = now + float(self.cfg.get("storage.cleanup_every_minutes", 30)) * 60
+        from ..maintenance import cleanup
+        try:
+            report = cleanup(self.cfg, self.conn)
+        except OSError as e:
+            self.log(f"cleanup failed: {e}")
+            return
+        if report["files"] or report["folders"]:
+            self.log(f"cleanup: freed {report['freed_mb']} MB ({report['files']} files, {report['folders']} folders)")
 
     def write_health(self) -> None:
         path = self.cfg.path("paths.health", "data/health.json")
         path.parent.mkdir(parents=True, exist_ok=True)
+        from ..maintenance import disk_free_gb
         data = {"updated": time.time(), "worker": self.worker.busy, "queued_jobs": self.jobs.qsize(),
-                "discovery": self.discovery, "disk_ok": self.disk_ok(),
+                "discovery": self.discovery, "disk_ok": self.disk_ok(), "disk_free_gb": disk_free_gb(self.cfg),
                 "streams": [w.health() for w in self.watchers.values()]}
         tmp = Path(str(path) + ".tmp")
         tmp.write_text(json.dumps(data, indent=2))

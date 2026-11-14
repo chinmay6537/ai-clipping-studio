@@ -6,6 +6,7 @@
   python -m clipstudio watch --url twitch.tv/name  live: start with this stream
   python -m clipstudio add <url>                   queue a link for the running watcher (live or VOD)
   python -m clipstudio vod <url> --start 1:00:00 --end 1:30:00   process a VOD now
+  python -m clipstudio cleanup --dry-run           list old video files that would be deleted
   python -m clipstudio offline --video file.mp4 --chat chat.jsonl
 """
 from __future__ import annotations
@@ -48,6 +49,9 @@ def main() -> None:
     run.add_argument("--language", default="en", choices=["en", "hinglish"])
     run.add_argument("--no-discover", action="store_true")
     run.add_argument("--port", type=int)
+
+    clean = sub.add_parser("cleanup", help="delete old video files the studio no longer needs")
+    clean.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
 
     off = sub.add_parser("offline", help="make clips from a video file on disk")
     off.add_argument("--video", required=True, help="path to the video file")
@@ -119,6 +123,17 @@ def main() -> None:
             serve(cfg, None, args.port)            # blocks until Ctrl+C
         finally:
             manager.shutdown()
+
+    elif args.command == "cleanup":
+        from .maintenance import cleanup, disk_free_gb
+
+        conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        report = cleanup(cfg, conn, dry_run=args.dry_run)
+        for item in report["items"]:
+            print(("would delete " if args.dry_run else "deleted ") + item)
+        verb = "would free" if args.dry_run else "freed"
+        print(f"{verb} {report['freed_mb']} MB ({report['files']} files, {report['folders']} folders); "
+              f"{disk_free_gb(cfg)} GB free")
 
     elif args.command == "offline":
         from .pipeline import process_video

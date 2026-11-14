@@ -136,3 +136,17 @@ def test_add_link_and_campaign_forms(studio):
     assert ok.status_code == 200
     saved = client.get("/api/campaigns").json()[0]
     assert saved["streamers"] == ["a"] and saved["allowed_platforms"] == ["tiktok"]
+
+
+def test_dropped_clips_can_be_restored_but_blocked_ones_cannot(studio):
+    client, clip_id, cfg, _ = studio
+    conn = dbmod.connect(cfg.path("paths.database", ""))
+    dbmod.update(conn, "clips", clip_id, status="dropped", reject_reason="critic 5.0/10: slow start",
+                 critic={"overall": 5.0, "attempts": [{"scores": {"pacing": 4}, "summary": "slow start"}]})
+    listed = client.get("/api/clips?status=dropped").json()
+    assert listed[0]["critic"]["overall"] == 5.0 and listed[0]["critic"]["summary"] == "slow start"
+    assert client.post(f"/api/clips/{clip_id}/restore").status_code == 200
+    assert client.get(f"/api/clips/{clip_id}").json()["status"] == "review"
+    dbmod.update(conn, "clips", clip_id, status="blocked")
+    assert client.post(f"/api/clips/{clip_id}/restore").status_code == 400
+    assert client.get("/api/summary").json()["disk_free_gb"] > 0

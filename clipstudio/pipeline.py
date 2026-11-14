@@ -25,6 +25,7 @@ from .edit.layout import choose_layout, facecam_for_channel
 from .edit.render import render_clip
 from .campaigns import briefs
 from .hooks import engine as hook_engine
+from .qa.critic import critic_gate
 from .qa.originality import check_originality
 from .qa.technical import check_clip
 from .story.cut import build_cut
@@ -150,7 +151,9 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
     results = []
     for cand in kept:
         try:
-            results.append(make_clip(ctx, src, cand, words_for[indexes[id(cand)]], chat, default_video))
+            result = make_clip(ctx, src, cand, words_for[indexes[id(cand)]], chat, default_video)
+            if result is not None:
+                results.append(result)
         except ffmpeg.FFmpegError as e:
             ctx.log(f"render failed for moment {cand.db_id}: {e}")
     return results
@@ -199,6 +202,11 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     clips_dir = ctx.cfg.path("paths.clips", "out/clips")
     work_root = ctx.cfg.path("paths.work", "data/work")
 
+    # A streamer who asked not to be clipped is skipped, even mid-stream.
+    if src.channel and src.channel.lower() in {c.lower() for c in ctx.cfg.get("watch.blocklist", []) or []}:
+        ctx.log(f"skipped moment from {src.channel}: on the blocklist")
+        return None
+
     # A campaign streamer's clip follows that campaign's brief (length rules win).
     campaign = briefs.find_for(conn, src.channel, src.language)
     cfg = ctx.cfg.with_overrides(briefs.length_overrides(campaign))
@@ -240,6 +248,10 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
                  hooks=hook_engine.hooks_as_dicts(hooks), metadata=metadata, duration=plan.duration,
                  plan=plan_to_json(plan, peak_source=cand.peak, raw_window=list(raw_window),
                                    source_words=[asdict(w) for w in words], hook_index=0))
+    if status == "review":
+        status = critic_gate(ctx, clip_id)            # AI critic: score, one re-edit, or drop / block
+        row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        plan.hook_text, out_path = row["hook"] or plan.hook_text, Path(row["path"])
     failed = failed_checks(qa)
     ctx.log(f"clip {clip_id}: {plan.duration:.1f}s, virality {cand.virality:.0f}, type {cand.moment_type}, "
             f"layout {plan.layout}, hook \"{plan.hook_text}\", {len(plan.punch_times)} punch-in(s)"

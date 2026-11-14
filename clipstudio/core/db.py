@@ -108,6 +108,7 @@ MIGRATIONS = [
     ("hooks_used", "clip_id", "INTEGER"),
     ("posts", "platform", "TEXT"),
     ("posts", "created_at", "REAL"),
+    ("clips", "critic", "TEXT"),             # JSON: AI critic scores, summary, attempts
 ]
 
 
