@@ -26,7 +26,10 @@ from pathlib import Path
 from ..core import db as dbmod
 from ..core.config import Config
 
-SCOPES = ["https://www.googleapis.com/auth/youtube.upload"]
+SCOPES = ["https://www.googleapis.com/auth/youtube.upload",
+          # read-only: lets the studio pull views / retention of your own Shorts for the learning loop
+          "https://www.googleapis.com/auth/yt-analytics.readonly",
+          "https://www.googleapis.com/auth/youtube.readonly"]
 GAMING_CATEGORY = "20"
 
 
@@ -61,9 +64,15 @@ def login(cfg: Config, language: str) -> Path:
 
 def service_for(cfg: Config, language: str):
     """An authorised YouTube API client for this account set."""
+    from googleapiclient.discovery import build
+
+    return build("youtube", "v3", credentials=credentials_for(cfg, language), cache_discovery=False)
+
+
+def credentials_for(cfg: Config, language: str):
+    """The saved Google login for this account set, refreshed if needed."""
     from google.auth.transport.requests import Request
     from google.oauth2.credentials import Credentials
-    from googleapiclient.discovery import build
 
     path = token_path(cfg, language)
     if not path.exists():
@@ -76,7 +85,7 @@ def service_for(cfg: Config, language: str):
             path.write_text(creds.to_json())
         else:
             raise YouTubeError(f"the {language} YouTube login expired - run youtube-login again")
-    return build("youtube", "v3", credentials=creds, cache_discovery=False)
+    return creds
 
 
 def rfc3339(unix: float) -> str:

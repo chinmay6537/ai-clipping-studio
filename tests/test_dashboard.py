@@ -187,3 +187,14 @@ def test_stats_entry_and_insights(studio):
     data = client.get("/api/insights").json()
     assert data["report"]["total_views"] == 12000 and data["report"]["avg_retention"] == 56.8
     assert client.post("/api/insights/apply").status_code == 400                  # one post is not enough to learn
+
+
+def test_quick_fix_can_switch_caption_style(studio):
+    client, clip_id, _, _ = studio
+    before = client.get(f"/api/clips/{clip_id}").json()
+    assert before["style"] == "bold" and "condensed" in client.get("/api/summary").json()["styles"]
+    client.post(f"/api/clips/{clip_id}/fix", json={"style": "condensed"})
+    after = wait_render(client, clip_id)
+    assert after["style"] == "condensed" and after["error"] == ""
+    client.post(f"/api/clips/{clip_id}/fix", json={"style": "comic-sans"})
+    assert "unknown caption style" in wait_render(client, clip_id)["error"]

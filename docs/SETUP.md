@@ -51,10 +51,17 @@ The app only reads public data (live streams, clips). It never posts or logs in 
 Not needed on a Mac: speech is transcribed locally for free. Only if you later run on a Linux server:
 create a key at **console.groq.com**, put it in `GROQ_API_KEY=`, and set `transcribe.provider: groq`.
 
-## 5. First run
+## 5. Check everything, then first run
 
 ```bash
-.venv/bin/python -m clipstudio run
+.venv/bin/python -m clipstudio --profile gta5 doctor
+```
+
+It tests every key, tool and setting and tells you how to fix anything marked FAIL or WARN (the same
+check is behind **Run setup check** on the dashboard's Streams tab). Then start the studio:
+
+```bash
+.venv/bin/python -m clipstudio --profile gta5 run
 ```
 
 It prints two links: one for this computer and one for your phone (same Wi-Fi). Open the phone link
@@ -111,6 +118,11 @@ Notes: while the consent screen is in "Testing" mode, Google expires the login a
 `youtube-login` again if uploads start failing with a login error. A failed upload never loses the post:
 it stays in the Post queue with the reason, for you to post by hand. AI-voice clips are uploaded with
 YouTube's "altered or synthetic content" flag switched on.
+
+The same login also lets the studio read your Shorts' numbers (views, likes, comments, shares, average %
+viewed) every 6 hours for the Insights tab - this works even in export mode, for Shorts you posted by
+hand, as long as you pasted the post link. Connect the channels with `youtube-login` just for this if
+you like (only steps 1-4 are needed).
 
 ## 9. Things to know
 

@@ -57,6 +57,9 @@ so everything runs, but clip choice is much less smart.
 # Run all tests (synthetic sample video and a fake chat server; no keys, streams or internet needed)
 .venv/bin/python -m pytest -q
 
+# Check keys, tools and settings first (says how to fix anything missing)
+.venv/bin/python -m clipstudio doctor
+
 # Normal use: watcher + review dashboard (prints a link for the laptop and one for your phone)
 .venv/bin/python -m clipstudio run
 

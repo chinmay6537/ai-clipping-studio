@@ -5,6 +5,7 @@ zero rejected campaign submissions and zero account warnings.
 
 ## Before launch (by Wed Nov 18)
 
+- [ ] Run `python -m clipstudio --profile gta5 doctor` until it shows no FAIL lines.
 - [ ] Create the accounts by hand: one per platform per language (max 8), same handle everywhere,
       real profile picture, a clear niche bio ("GTA 6 moments, daily"). Use them like a normal person
       for a few days (browse, like, follow a few creators) before the first post.

@@ -19,10 +19,11 @@ def style_name(cfg: Config, language: str) -> str:
     return (cfg.get("styles.account_sets", {}) or {}).get(language) or "bold"
 
 
-def style_overrides(cfg: Config, language: str, seed: int) -> dict:
-    """Dotted config overrides for one clip's look."""
+def style_overrides(cfg: Config, language: str, seed: int, preset_name: str | None = None) -> dict:
+    """Dotted config overrides for one clip's look. `preset_name` overrides
+    the account set's preset (quick fix: "try another caption style")."""
     presets = cfg.get("styles.presets", {}) or {}
-    preset = presets.get(style_name(cfg, language))
+    preset = presets.get(preset_name or style_name(cfg, language))
     if not preset or not cfg.get("styles.enabled", True):
         return {}
     rng = random.Random(f"{language}:{seed}")

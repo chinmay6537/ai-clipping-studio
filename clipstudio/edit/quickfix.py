@@ -36,7 +36,7 @@ def load_plan(plan_json: dict) -> ClipPlan:
 
 def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | None = None,
               trim_start: float = 0.0, trim_end: float = 0.0, layout: str | None = None,
-              memes: bool | None = None) -> dict:
+              memes: bool | None = None, style: str | None = None) -> dict:
     """Applies the fixes, re-renders, re-runs QA and updates the clip. Returns the new clip row as a dict."""
     from ..pipeline import failed_checks, plan_punches, plan_to_json, run_qa   # avoid an import cycle
 
@@ -50,7 +50,11 @@ def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | No
     plan = load_plan(data)
     campaign = briefs.get(conn, row["campaign_id"])
     cfg = ctx.cfg.with_overrides(briefs.length_overrides(campaign))
-    cfg = cfg.with_overrides(style_overrides(cfg, plan.language, clip_id))   # same look as the first render
+    if style:
+        if style not in (cfg.get("styles.presets", {}) or {}):
+            raise FixError(f"unknown caption style '{style}'")
+        plan.style = style
+    cfg = cfg.with_overrides(style_overrides(cfg, plan.language, clip_id, plan.style))   # same look unless changed
     source_words = [Word(**w) for w in data["source_words"]]
     peak = float(data["peak_source"])
     hooks = dbmod.loads(row["hooks"], []) or []

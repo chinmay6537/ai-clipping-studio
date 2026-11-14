@@ -9,25 +9,45 @@ from __future__ import annotations
 
 import json
 import random
+import shutil
 import subprocess
+import tempfile
 from pathlib import Path
 
 BURST_START, BURST_END = 70.0, 74.0
 DURATION = 100
 
 
+_CACHE = Path(tempfile.gettempdir()) / "clipstudio-test-sample-v2"
+
+
 def make_sample(folder: Path) -> dict:
+    """Copies the sample into `folder` (generated once per machine, then
+    reused - building the video every time made the test suite slow and
+    filled the disk with copies)."""
     folder.mkdir(parents=True, exist_ok=True)
+    if not (_CACHE / "done").exists():
+        _CACHE.mkdir(parents=True, exist_ok=True)
+        _build(_CACHE)
+        (_CACHE / "done").write_text("ok")
+    out = {}
+    for key, name in (("video", "sample.mp4"), ("chat", "chat.jsonl"), ("words", "words.json")):
+        shutil.copy2(_CACHE / name, folder / name)
+        out[key] = folder / name
+    return out
+
+
+def _build(folder: Path) -> None:
     video, chat, words = folder / "sample.mp4", folder / "chat.jsonl", folder / "words.json"
 
-    # Video: moving test pattern. Audio: a quiet tone that gets loud during the burst.
+    # Video: moving test pattern (small, so tests stay fast). Audio: a quiet tone that gets loud during the burst.
     subprocess.run([
         "ffmpeg", "-hide_banner", "-loglevel", "error", "-y",
         "-f", "lavfi", "-i", f"testsrc2=s=1280x720:r=30:d={DURATION}",
         "-f", "lavfi", "-i", f"sine=f=330:sample_rate=44100:d={DURATION}",
         "-filter_complex",
         f"[1:a]volume=volume='if(between(t,{BURST_START},{BURST_END}),1.0,0.02)':eval=frame[a]",
-        "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "ultrafast",
+        "-map", "0:v", "-map", "[a]", "-c:v", "libx264", "-preset", "veryfast", "-crf", "32", "-g", "30",
         "-c:a", "aac", "-shortest", str(video)], check=True)
 
     # Chat: 2-3 regulars chatting normally, then 25 people reacting at once.
@@ -52,5 +72,3 @@ def make_sample(folder: Path) -> dict:
         t += 0.35
     spoken.append({"start": 71.2, "end": 71.6, "text": "what"})
     words.write_text(json.dumps(spoken), encoding="utf-8")
-
-    return {"video": video, "chat": chat, "words": words}

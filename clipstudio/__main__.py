@@ -6,6 +6,7 @@
   python -m clipstudio watch --url twitch.tv/name  live: start with this stream
   python -m clipstudio add <url>                   queue a link for the running watcher (live or VOD)
   python -m clipstudio vod <url> --start 1:00:00 --end 1:30:00   process a VOD now
+  python -m clipstudio doctor                      check keys, tools and settings before going live
   python -m clipstudio cleanup --dry-run           list old video files that would be deleted
   python -m clipstudio offline --video file.mp4 --chat chat.jsonl
 """
@@ -57,6 +58,9 @@ def main() -> None:
     yt.add_argument("--language", required=True, choices=["en", "hinglish"], help="which account set this channel is")
 
     sub.add_parser("publish", help="upload due automatic posts once (normally the watcher does this every minute)")
+
+    doc = sub.add_parser("doctor", help="check keys, tools and settings before going live")
+    doc.add_argument("--offline", action="store_true", help="skip the checks that need the internet")
 
     learn = sub.add_parser("learn", help="show what works and suggest setting changes from your results")
     learn.add_argument("--apply", action="store_true", help="save the suggested changes to data/learned.yaml")
@@ -169,11 +173,21 @@ def main() -> None:
         else:
             print(f"uploaded {youtube.publish_pending(cfg, conn)} post(s)")
 
+    elif args.command == "doctor":
+        from .doctor import print_report, run_checks
+
+        conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        raise SystemExit(print_report(run_checks(cfg, conn, network=not args.offline)))
+
     elif args.command == "learn":
         from .analytics.learn import apply, suggest
         from .analytics.report import build_report
 
         conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        from .publish.youtube import token_path
+        if any(token_path(cfg, lang).exists() for lang in ("en", "hinglish")):
+            from .analytics.youtube_stats import update_youtube_stats
+            print(f"refreshed YouTube stats for {update_youtube_stats(cfg, conn)} post(s)")
         report = build_report(conn, int(cfg.get("learning.days", 30)))
         print(f"{report['posts']} posts ({report['posts_with_stats']} with stats), {report['total_views']} views, "
               f"retention {report['avg_retention']}, earnings ${report['total_earnings']}, "

@@ -107,7 +107,8 @@ function reviewCard(clip, index) {
           <label class="toggle"><input type="checkbox" data-role="memes" ${clip.memes ? "checked" : ""}> Meme effects (freeze, shake, emoji, sounds)</label>
           <label>Cut from start (s)<input type="number" data-role="trim_start" min="0" step="0.5" value="0"></label>
           <label>Cut from end (s)<input type="number" data-role="trim_end" min="0" step="0.5" value="0"></label>
-          <label style="grid-column:1/-1">Layout<select data-role="layout">${layouts}</select></label>
+          <label>Layout<select data-role="layout">${layouts}</select></label>
+          <label>Caption style<select data-role="style">${(s.styles || []).map((st) => `<option ${st === clip.style ? "selected" : ""}>${esc(st)}</option>`).join("")}</select></label>
         </div>
         <div class="actions" style="margin-top:8px"><button class="secondary" data-act="fix" ${rendering ? "disabled" : ""}>Re-render</button></div>
       </details>` : ""}
@@ -192,6 +193,8 @@ function fixChanges(card) {
   if (te) changes.trim_end = te;
   const layout = card.querySelector('[data-role="layout"]').value;
   if (layout !== clip.layout) changes.layout = layout;
+  const style = card.querySelector('[data-role="style"]')?.value;
+  if (style && style !== clip.style) changes.style = style;
   return changes;
 }
 
@@ -251,7 +254,7 @@ $("#review-list").addEventListener("click", (e) => {
   if (act === "fix") {
     const changes = fixChanges(card);
     if (changes === null) return toast("Cut times cannot be negative");
-    if (!Object.keys(changes).length) return toast("Change something first (voice, effects, cut or layout)");
+    if (!Object.keys(changes).length) return toast("Change something first (voice, effects, cut, layout or style)");
     fix(card, changes);
   }
 });
@@ -545,7 +548,8 @@ async function loadStreams() {
     <td>${s.chat_connected === null ? "—" : s.chat_per_min + "/min"}</td><td>${s.moments}</td><td>${esc(s.last_error || "")}</td></tr>`).join("");
   const inputs = (h.inputs || []).map((i) => `<tr><td class="why">${esc(i.url)}</td><td>${esc(i.kind)}</td><td>${esc(i.status)}</td><td class="why">${esc(i.note || "")}</td></tr>`).join("");
   $("#streams").innerHTML = `
-    <h2>Watcher ${h.running ? "running" : "not running"}</h2>
+    <div class="actions" style="justify-content:space-between"><h2>Watcher ${h.running ? "running" : "not running"}</h2>
+      <button class="secondary" data-act="doctor">Run setup check</button></div><div id="doctor"></div>
     ${h.running ? `<p class="why">Worker: ${esc(h.worker || "idle")} · ${h.queued_jobs || 0} queued · discovery ${h.discovery ? "on" : "off"}${h.disk_ok === false ? " · <strong>disk almost full</strong>" : ""}</p>`
       : `<p class="why">Start it with <code>python -m clipstudio run</code> (or <code>watch</code>). Links you add wait until it runs.</p>`}
     <div class="tablewrap"><table><thead><tr><th>Stream</th><th>Status</th><th>Set</th><th>Buffer</th><th>Chat</th><th>Moments</th><th>Problem</th></tr></thead>
@@ -554,6 +558,18 @@ async function loadStreams() {
     <div class="tablewrap"><table><thead><tr><th>Link</th><th>Kind</th><th>Status</th><th>Note</th></tr></thead>
     <tbody>${inputs || `<tr><td colspan="4" class="why">None yet.</td></tr>`}</tbody></table></div>`;
 }
+
+$("#streams").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-act]")?.dataset.act !== "doctor") return;
+  const box = $("#doctor");
+  box.innerHTML = `<p class="why">Checking keys, tools and settings…</p>`;
+  try {
+    const rows = await api("/api/doctor");
+    const badge = { ok: "good", warn: "warn", fail: "bad" };
+    box.innerHTML = `<div class="tablewrap"><table><tbody>${rows.map((r) => `<tr><td><span class="chip ${badge[r.status]}">${r.status}</span></td>
+      <td>${esc(r.check)}</td><td>${esc(r.detail)}${r.fix ? `<br><span class="why">→ ${esc(r.fix)}</span>` : ""}</td></tr>`).join("")}</tbody></table></div>`;
+  } catch (err) { box.innerHTML = `<p class="error">${esc(err.message)}</p>`; }
+});
 
 $("#input-form").addEventListener("submit", async (e) => {
   e.preventDefault();

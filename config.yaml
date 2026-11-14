@@ -298,6 +298,9 @@ learning:
   file: data/learned.yaml       # delete it to undo everything the loop changed
   days: 30                      # how far back results count
 
+analytics:
+  youtube_refresh_hours: 6      # pull YouTube Shorts stats this often (needs youtube-login; other platforms: enter by hand)
+
 # ---------------------------------------------------------------------
 # Variety engine: a visual identity per account set + per-clip randomness
 # ---------------------------------------------------------------------

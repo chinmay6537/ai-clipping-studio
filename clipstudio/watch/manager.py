@@ -103,6 +103,7 @@ class LiveManager:
         self._next_discovery = 0.0
         self._next_cleanup = 0.0
         self._next_publish = 0.0
+        self._next_stats = time.time() + 300           # first stats refresh 5 minutes after start
         self._ended: dict[str, float] = {}               # key -> when it ended (avoid instant re-adding)
         self._stop = threading.Event()
 
@@ -231,6 +232,14 @@ class LiveManager:
         from ..publish import youtube
         if youtube.enabled(self.cfg):
             youtube.publish_pending(self.cfg, self.conn, log=self.log)
+        # Stats for YouTube posts, every few hours, if a channel is connected.
+        if now >= self._next_stats:
+            self._next_stats = now + float(self.cfg.get("analytics.youtube_refresh_hours", 6)) * 3600
+            if any(youtube.token_path(self.cfg, lang).exists() for lang in ("en", "hinglish")):
+                from ..analytics.youtube_stats import update_youtube_stats
+                count = update_youtube_stats(self.cfg, self.conn, log=self.log)
+                if count:
+                    self.log(f"youtube stats: updated {count} post(s)")
 
     def maintain(self, now: float) -> None:
         """Periodic disk cleanup, so a long launch week never fills the disk."""

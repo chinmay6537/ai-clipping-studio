@@ -76,6 +76,7 @@ class FixBody(BaseModel):
     trim_end: float = 0.0
     layout: str | None = None
     memes: bool | None = None
+    style: str | None = None
 
 
 class PostedBody(BaseModel):
@@ -209,6 +210,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             "channel": moment["channel"] if moment else "", "platform": moment["platform"] if moment else "",
             "qa_passed": bool(qa.get("passed")), "qa_failed": failed,
             "layout": plan.get("layout"), "voice": bool(plan.get("voice_path")), "memes": plan.get("memes", True),
+            "style": plan.get("style") or (cfg.get("styles.account_sets", {}) or {}).get(row["language"], "bold"),
             "facecam": bool(plan.get("facecam")), "can_fix": "source_words" in plan,
             "campaign": campaign.as_dict() if campaign else None,
             "platforms": dbmod.loads(row["platforms"], []) or [], "has_export": bool(row["export_path"]),
@@ -250,6 +252,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
                 "spend_cap_usd": float(cfg.get("llm.daily_cap_usd", 0) or 0),
                 "watcher_running": health["running"], "streams": len(health.get("streams", [])),
                 "platforms": list(cfg.get("publish.platforms", list(PLATFORMS))),
+                "styles": list((cfg.get("styles.presets", {}) or {}).keys()),
                 "all_platforms": list(PLATFORMS), "reject_reasons": REJECT_REASONS,
                 "languages": ["en", "hinglish"]}
 
@@ -340,7 +343,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             ctx = render_context()
             try:
                 apply_fix(ctx, clip_id, body.hook_index, body.voice, body.trim_start, body.trim_end, body.layout,
-                          body.memes)
+                          body.memes, body.style)
             except Exception as e:                      # FixError, ffmpeg failure, ...
                 fix_errors[clip_id] = str(e) if isinstance(e, FixError) else f"re-render failed: {e}"[:300]
                 dbmod.update(ctx.conn, "clips", clip_id, status=previous)
@@ -421,6 +424,11 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
                 raise HTTPException(400, f"{name} cannot be negative")
         dbmod.update(conn, "posts", post_id, stats_at=time.time(), **values)
         return {"ok": True}
+
+    @app.get("/api/doctor")
+    def doctor():
+        from ..doctor import run_checks
+        return run_checks(cfg, db(), network=True)
 
     @app.get("/api/insights")
     def insights(days: int = 30):
