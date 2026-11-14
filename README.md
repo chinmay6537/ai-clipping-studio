@@ -9,6 +9,10 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
 - **VODs:** any link yt-dlp understands, processed audio-first.
 - **Review dashboard** (laptop + phone): watch once, approve / reject, swap hooks, quick fixes,
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
+- **Scheduler:** approving gives each platform a posting slot that respects daily caps, spacing,
+  best posting windows, warm-up for new accounts and paused accounts (the **Post queue** tab).
+- **Meme edits:** freeze frame + impact sound on the payoff, camera shake, emoji pop, whoosh/rewind
+  sounds (sounds are generated, so they are royalty-free; emoji are Noto Emoji, Apache 2.0).
 
 Every source goes through the same stages: detect -> AI select -> story cut -> hook + AI voice ->
 captions, layout, punch-ins -> 9:16 render -> QA (technical, originality, campaign rules) ->
@@ -79,12 +83,13 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/story/` | Retention cut: dead-air removal, no tail, payoff timing, cold open |
 | `hooks/library.yaml` | 100 hook templates (English + Hinglish) |
 | `clipstudio/hooks/` | Picks 3 archetypes per clip, AI fills them from clip facts, rotation memory |
-| `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, voiceover, the ffmpeg render |
+| `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, meme edits, sound effects, voiceover, the ffmpeg render |
+| `assets/emoji/` | Noto Emoji images used for emoji pops |
 | `clipstudio/qa/` | Technical checks, originality checklist, AI critic + safety check |
 | `clipstudio/maintenance.py` | Disk cleanup |
 | `clipstudio/writer/` | Title, caption, hashtags, pinned question; final text per platform |
 | `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
-| `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) |
+| `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) and the posting scheduler |
 | `clipstudio/dashboard/` | Review dashboard (FastAPI + one plain HTML/JS page) |
 | `docs/` | Setup guide and launch-week playbook |
 | `tests/` | Unit tests + offline end-to-end test |

@@ -15,9 +15,10 @@
 
 <nav class="tabs" role="tablist">
   <button role="tab" data-tab="review" aria-selected="true">Review <span class="count" id="count-review"></span></button>
-  <button role="tab" data-tab="approved" aria-selected="false">Approved <span class="count" id="count-approved"></span></button>
+  <button role="tab" data-tab="queue" aria-selected="false">Post queue <span class="count" id="count-queue"></span></button>
   <button role="tab" data-tab="dropped" aria-selected="false">Dropped <span class="count" id="count-dropped"></span></button>
   <button role="tab" data-tab="campaigns" aria-selected="false">Campaigns</button>
+  <button role="tab" data-tab="accounts" aria-selected="false">Accounts</button>
   <button role="tab" data-tab="streams" aria-selected="false">Streams</button>
 </nav>
 
@@ -29,8 +30,29 @@
     <div id="review-list" class="cards"></div>
   </section>
 
-  <section id="tab-approved" class="tab" hidden>
-    <div id="approved-list" class="cards"></div>
+  <section id="tab-queue" class="tab" hidden>
+    <p class="hint">Your posting to-do list, in order. Times respect your daily caps, spacing and best posting
+      windows. If a time is awkward, upload now and use the platform's own "Schedule" option.</p>
+    <div id="queue-list" class="cards"></div>
+    <h2 style="margin-top:24px">Recently posted</h2>
+    <div id="posted-list" class="panel tablewrap"></div>
+  </section>
+
+  <section id="tab-accounts" class="tab" hidden>
+    <form id="account-form" class="panel">
+      <h2>Add an account</h2>
+      <p class="why">One account per platform per language. Create accounts yourself in each app first.</p>
+      <div class="grid">
+        <label>Platform<select name="platform"><option value="youtube">YouTube</option><option value="tiktok">TikTok</option>
+          <option value="instagram">Instagram</option><option value="x">X</option></select></label>
+        <label>Account set<select name="language"><option value="en">English</option><option value="hinglish">Hinglish</option></select></label>
+        <label>Handle<input name="handle" required placeholder="@yourhandle"></label>
+      </div>
+      <fieldset class="checks"><label><input type="checkbox" name="new_account" checked> Brand-new account (warm-up: 1 post a day at first)</label></fieldset>
+      <p class="form-error" id="account-error" role="alert"></p>
+      <button class="primary" type="submit">Add account</button>
+    </form>
+    <div id="account-list" class="panel tablewrap"></div>
   </section>
 
   <section id="tab-dropped" class="tab" hidden>

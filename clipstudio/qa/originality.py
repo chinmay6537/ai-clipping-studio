@@ -12,10 +12,12 @@ from ..core.models import ClipPlan
 
 
 def edit_events(plan: ClipPlan) -> int:
-    """Counts visible edits: punch-ins, jump cuts, the cold open and the hook."""
+    """Counts visible edits: punch-ins, jump cuts, the cold open, the hook and meme edits."""
+    from ..edit.meme import count_events
+
     main_segments = len(plan.segments) - (1 if plan.cold_open else 0)
     return (len(plan.punch_times) + max(main_segments - 1, 0)
-            + (1 if plan.cold_open else 0) + (1 if plan.hook_text else 0))
+            + (1 if plan.cold_open else 0) + (1 if plan.hook_text else 0) + count_events(plan))
 
 
 def check_originality(plan: ClipPlan, cfg: Config, raw_window: tuple[float, float],

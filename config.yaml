@@ -16,6 +16,7 @@ paths:
   vods: data/vods              # audio + sections downloaded from VODs
   health: data/health.json     # live status of every watched stream (for the dashboard)
   export: out/export           # export packs (video + captions) of approved clips
+  sfx: data/sfx                # generated sound effects (cached)
   work: data/work              # temporary files for a clip being rendered
   clips: out/clips             # finished clips waiting for review
 
@@ -158,6 +159,15 @@ edit:
   credit:
     enabled: true               # streamer credit on every clip (account-safety rule)
     font_size: 34
+  meme:                         # hand-edited feel: freeze frame, shake, emoji pop, sound effects
+    enabled: true
+    freeze_seconds: 0.6         # the picture holds this long on the payoff
+    freeze_moments: [crash_or_explosion, heist_fail, funny_reaction, rage, glitch_or_bug, npc_chaos, stunt, police_chase]
+    shake: true
+    emoji: true                 # Noto Emoji images from assets/emoji/ (Apache 2.0)
+    emoji_size: 250
+    sfx: true                   # generated, royalty-free sounds (or your own in assets/sfx/)
+    sfx_gain: 0.6
   punch_in:
     enabled: true
     max_zoom: 1.12              # 12% push toward the centre (keep at or below ~1.15)
@@ -215,7 +225,16 @@ qa:
 # ---------------------------------------------------------------------
 publish:
   platforms: [youtube, tiktok, instagram, x]   # ticked by default when you approve
-  daily_cap: 3                  # posts per platform per account set per day (start 2-3, ramp slowly)
+  # ---- scheduler: hard limits, enforced when you approve ----
+  daily_cap: 3                  # posts per platform per account per day (start 2-3, ramp slowly)
+  warmup_days: 10               # a brand-new account...
+  warmup_cap: 1                 # ...posts at most this many per day until warmed up
+  min_gap_hours: 2.5            # minimum time between two posts on one account
+  jitter_minutes: 20            # random delay so posting times never look robotic
+  schedule_days_ahead: 7
+  windows:                      # best posting times, LOCAL time on this computer (IST)
+    en: ["05:30-09:30", "00:30-03:30"]   # US evenings (05:30-09:30 IST) and UK evenings (00:30-03:30 IST)
+    hinglish: ["19:00-23:00", "12:30-14:00"]   # Indian evening and lunch break
   ai_disclosure:
     en: "Voiceover is AI-generated."
     hinglish: "Voiceover AI se banaya gaya hai."

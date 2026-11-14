@@ -14,7 +14,7 @@ from ..core import db as dbmod
 from ..core.models import ClipPlan, Segment, Word
 from ..hooks import engine as hook_engine
 from ..story.cut import retime_words, source_to_clip_time, trim_back, trim_front
-from . import voiceover
+from . import meme, voiceover
 from .layout import valid_box
 from .render import render_clip
 
@@ -34,7 +34,8 @@ def load_plan(plan_json: dict) -> ClipPlan:
 
 
 def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | None = None,
-              trim_start: float = 0.0, trim_end: float = 0.0, layout: str | None = None) -> dict:
+              trim_start: float = 0.0, trim_end: float = 0.0, layout: str | None = None,
+              memes: bool | None = None) -> dict:
     """Applies the fixes, re-renders, re-runs QA and updates the clip. Returns the new clip row as a dict."""
     from ..pipeline import failed_checks, plan_punches, plan_to_json, run_qa   # avoid an import cycle
 
@@ -101,7 +102,10 @@ def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | No
         plan.layout = layout
 
     # ---- render + QA ----------------------------------------------------------
+    if memes is not None:
+        plan.memes = memes
     plan.punch_times = plan_punches(cfg, plan)
+    meme.plan_memes(cfg, plan, seed=clip_id)        # trims move the payoff, so the effects move too
     old_path = Path(row["path"]) if row["path"] else None
     out_path = cfg.path("paths.clips", "out/clips") / f"clip_{clip_id:05d}_v{version}.mp4"
     render_clip(plan, out_path, cfg, work_dir)

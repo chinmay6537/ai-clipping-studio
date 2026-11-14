@@ -1,5 +1,7 @@
-"""Unit tests for punch-ins, layouts and the originality checklist."""
+"""Unit tests for punch-ins, layouts, meme edits and the originality checklist."""
 import re
+
+import pytest
 
 from clipstudio.core.models import ClipPlan, Segment, Word
 from clipstudio.edit import layout, punch_in
@@ -97,3 +99,47 @@ def test_facecam_split_renders_for_real(cfg, tmp_path):
     info = ffmpeg.probe(str(out))
     assert (info["width"], info["height"]) == (1080, 1920)
     assert abs(info["duration"] - 6.0) < 0.3 and info["has_audio"]
+
+
+
+def test_meme_plan_for_a_payoff(cfg):
+    from clipstudio.edit import meme
+    plan = good_plan()
+    plan.moment_type, plan.peak_clip_time = "crash_or_explosion", 12.0
+    meme.plan_memes(cfg, plan, seed=1)
+    assert plan.freeze_at == 12.0 and plan.freeze_seconds == cfg.get("edit.meme.freeze_seconds")
+    assert plan.emoji and plan.emoji["name"] in meme.EMOJI_FOR["crash_or_explosion"] and plan.emoji["t"] == 12.0
+    assert {e["name"] for e in plan.sfx} == {"whoosh", "rewind", "impact", "pop"}
+    assert plan.shake_times == [12.0 + plan.freeze_seconds]          # shake when the picture moves again
+    assert meme.to_final_time(11.0, plan) == 11.0 and meme.to_final_time(13.0, plan) == 13.0 + plan.freeze_seconds
+    base = sum(s.duration for s in plan.segments)
+    assert plan.duration == pytest.approx(base + plan.freeze_seconds)
+    plan.memes = False
+    meme.plan_memes(cfg, plan)
+    assert plan.freeze_at is None and not plan.sfx and plan.emoji is None and plan.duration == pytest.approx(base)
+
+
+def test_no_freeze_when_the_payoff_is_at_the_very_end(cfg):
+    from clipstudio.edit import meme
+    plan = good_plan()
+    plan.moment_type, plan.peak_clip_time = "stunt", plan.duration - 0.3
+    meme.plan_memes(cfg, plan)
+    assert plan.freeze_at is None
+
+
+def test_sound_effects_are_generated_once(cfg, tmp_path):
+    from clipstudio.core import ffmpeg
+    from clipstudio.edit import sfx
+    cfg.data["paths"]["sfx"] = str(tmp_path / "sfx")
+    for name in sfx.RECIPES:
+        path = sfx.sfx_path(name, cfg)
+        info = ffmpeg.probe(str(path))
+        assert info["has_audio"] and 0.05 < info["duration"] < 1.0
+    assert sfx.sfx_path("unknown", cfg) is None
+
+
+def test_shake_moves_the_crop_but_stays_inside_the_frame(tmp_path):
+    path = punch_in.write_sendcmd([], 3.0, 30, 1080, 1920, 1.12, tmp_path / "s.cmd", shakes=[1.0])
+    boxes = [{k: int(v) for k, v in re.findall(r"crop@punch ([whxy]) (\d+)", line)} for line in path.read_text().splitlines()]
+    assert len({(b["x"], b["y"]) for b in boxes}) > 3                # it actually shakes
+    assert all(0 <= b["x"] <= 1080 - b["w"] and 0 <= b["y"] <= 1920 - b["h"] for b in boxes)

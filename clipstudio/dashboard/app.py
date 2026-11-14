@@ -29,7 +29,7 @@ from ..edit.quickfix import FixError, apply_fix
 from ..hooks import engine as hook_engine
 from ..inputs.urls import parse_url
 from ..inputs.vod import parse_clock
-from ..publish import export_pack
+from ..publish import export_pack, scheduler
 from ..writer.metadata import PLATFORMS, platform_texts
 
 STATIC = Path(__file__).parent / "static"
@@ -75,11 +75,22 @@ class FixBody(BaseModel):
     trim_start: float = 0.0
     trim_end: float = 0.0
     layout: str | None = None
+    memes: bool | None = None
 
 
 class PostedBody(BaseModel):
-    platform: str
     url: str
+
+
+class AccountBody(BaseModel):
+    platform: str
+    language: str
+    handle: str
+    new_account: bool = True
+
+
+class PauseBody(BaseModel):
+    reason: str = ""
 
 
 class InputBody(BaseModel):
@@ -178,7 +189,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             "moment_type": moment["moment_type"] if moment else "", "why": moment["why"] if moment else "",
             "channel": moment["channel"] if moment else "", "platform": moment["platform"] if moment else "",
             "qa_passed": bool(qa.get("passed")), "qa_failed": failed,
-            "layout": plan.get("layout"), "voice": bool(plan.get("voice_path")),
+            "layout": plan.get("layout"), "voice": bool(plan.get("voice_path")), "memes": plan.get("memes", True),
             "facecam": bool(plan.get("facecam")), "can_fix": "source_words" in plan,
             "campaign": campaign.as_dict() if campaign else None,
             "platforms": dbmod.loads(row["platforms"], []) or [], "has_export": bool(row["export_path"]),
@@ -210,7 +221,10 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             "SELECT language, COUNT(*) FROM clips WHERE approved_at >= ? GROUP BY language", (midnight(),)).fetchall())
         health = read_health()
         from ..maintenance import disk_free_gb
-        return {"counts": counts, "approved_today": approved_today,
+        due = conn.execute("SELECT COUNT(*) FROM posts WHERE status = 'scheduled' AND scheduled_at <= ?",
+                           (time.time(),)).fetchone()[0]
+        paused = conn.execute("SELECT COUNT(*) FROM accounts WHERE paused = 1").fetchone()[0]
+        return {"counts": counts, "approved_today": approved_today, "due_posts": due, "paused_accounts": paused,
                 "disk_free_gb": disk_free_gb(cfg), "disk_min_gb": float(cfg.get("watch.min_free_gb", 3)),
                 "daily_cap": int(cfg.get("publish.daily_cap", 3)),
                 "spend_today_usd": round(dbmod.spend_today_usd(conn), 4),
@@ -290,18 +304,19 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         problems = briefs.problems(campaign, (row["duration"] or 0) - teaser, chosen, platform_text)
         if problems:
             raise HTTPException(400, "campaign rules: " + "; ".join(problems))
+        # The scheduler enforces caps, spacing, warm-up and paused accounts.
+        scheduled, schedule_problems = scheduler.schedule_clip(conn, cfg, clip_id, row["language"], chosen)
+        if not scheduled:
+            raise HTTPException(400, "nothing could be scheduled: " + "; ".join(schedule_problems))
         clip = {"id": row["id"], "path": row["path"], "language": row["language"], "voice": bool(plan.get("voice_path"))}
+        posted_to = [p["platform"] for p in scheduled]
+        platform_text = {p: t for p, t in platform_text.items() if p in posted_to}
         zip_path = export_pack.build(cfg, clip, platform_text, campaign)
         meta = dbmod.loads(row["metadata"], {}) or {}
         meta["texts"] = platform_text
-        dbmod.update(conn, "clips", clip_id, status="approved", platforms=chosen, approved_at=time.time(),
+        dbmod.update(conn, "clips", clip_id, status="approved", platforms=posted_to, approved_at=time.time(),
                      export_path=str(zip_path), metadata=meta)
-        today = conn.execute("SELECT COUNT(*) FROM clips WHERE approved_at >= ? AND language = ?",
-                             (midnight(), row["language"])).fetchone()[0]
-        cap = int(cfg.get("publish.daily_cap", 3))
-        warning = (f"{today} {row['language']} clips approved today - over the daily cap of {cap}; "
-                   f"post the extra ones tomorrow") if today > cap else ""
-        return {"ok": True, "warning": warning, "texts": platform_text}
+        return {"ok": True, "scheduled": scheduled, "problems": schedule_problems, "texts": platform_text}
 
     @app.post("/api/clips/{clip_id}/reject")
     def reject(clip_id: int, body: RejectBody):
@@ -339,7 +354,8 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         def job():
             ctx = render_context()
             try:
-                apply_fix(ctx, clip_id, body.hook_index, body.voice, body.trim_start, body.trim_end, body.layout)
+                apply_fix(ctx, clip_id, body.hook_index, body.voice, body.trim_start, body.trim_end, body.layout,
+                          body.memes)
             except Exception as e:                      # FixError, ffmpeg failure, ...
                 fix_errors[clip_id] = str(e) if isinstance(e, FixError) else f"re-render failed: {e}"[:300]
                 dbmod.update(ctx.conn, "clips", clip_id, status=previous)
@@ -354,17 +370,95 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
             raise HTTPException(404, "no export pack yet - approve the clip first")
         return FileResponse(row["export_path"], media_type="application/zip", filename=Path(row["export_path"]).name)
 
-    @app.post("/api/clips/{clip_id}/posted")
-    def posted(clip_id: int, body: PostedBody):
+    # ---- post queue ---------------------------------------------------------------
+    def post_json(conn, row) -> dict:
+        clip = conn.execute("SELECT * FROM clips WHERE id = ?", (row["clip_id"],)).fetchone()
+        account = conn.execute("SELECT handle FROM accounts WHERE id = ?", (row["account_id"],)).fetchone() \
+            if row["account_id"] else None
+        texts = (dbmod.loads(clip["metadata"], {}) or {}).get("texts", {}) if clip else {}
+        return {"id": row["id"], "platform": row["platform"], "status": row["status"],
+                "scheduled_at": row["scheduled_at"], "posted_at": row["posted_at"], "url": row["url"],
+                "due": bool(row["scheduled_at"] and row["scheduled_at"] <= time.time() and row["status"] == "scheduled"),
+                "account": account["handle"] if account else None,
+                "clip": {"id": clip["id"], "version": clip["version"] or 1, "language": clip["language"],
+                         "duration": round(clip["duration"] or 0, 1), "hook": clip["hook"],
+                         "has_export": bool(clip["export_path"])} if clip else None,
+                "text": texts.get(row["platform"], {})}
+
+    @app.get("/api/posts")
+    def list_posts(status: str = "queue", limit: int = 100):
         conn = db()
-        clip_row(conn, clip_id)
-        if body.platform not in PLATFORMS:
-            raise HTTPException(400, "unknown platform")
+        if status == "queue":
+            rows = conn.execute("SELECT * FROM posts WHERE status IN ('scheduled', 'held') "
+                                "ORDER BY status = 'held', scheduled_at LIMIT ?", (limit,)).fetchall()
+        else:
+            rows = conn.execute("SELECT * FROM posts WHERE status IN ('posted', 'skipped') "
+                                "ORDER BY COALESCE(posted_at, scheduled_at) DESC LIMIT ?", (limit,)).fetchall()
+        return [post_json(conn, r) for r in rows]
+
+    def post_row(conn, post_id: int):
+        row = conn.execute("SELECT * FROM posts WHERE id = ?", (post_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "post not found")
+        return row
+
+    @app.post("/api/posts/{post_id}/posted")
+    def mark_posted(post_id: int, body: PostedBody):
+        conn = db()
+        row = post_row(conn, post_id)
         if not body.url.startswith(("http://", "https://")):
             raise HTTPException(400, "paste the full post link (https://...)")
-        dbmod.insert(conn, "posts", clip_id=clip_id, platform=body.platform, url=body.url.strip(),
-                     posted_at=time.time())
-        dbmod.update(conn, "clips", clip_id, status="posted")
+        dbmod.update(conn, "posts", post_id, status="posted", url=body.url.strip(), posted_at=time.time())
+        scheduler.finish_clip_if_done(conn, row["clip_id"])
+        return {"ok": True}
+
+    @app.post("/api/posts/{post_id}/skip")
+    def skip_post(post_id: int):
+        conn = db()
+        row = post_row(conn, post_id)
+        dbmod.update(conn, "posts", post_id, status="skipped")
+        scheduler.finish_clip_if_done(conn, row["clip_id"])
+        return {"ok": True}
+
+    # ---- accounts -------------------------------------------------------------------
+    @app.get("/api/accounts")
+    def list_accounts():
+        conn = db()
+        out = []
+        for a in scheduler.accounts(conn):
+            waiting = conn.execute("SELECT COUNT(*) FROM posts WHERE account_id = ? AND status IN ('scheduled','held')",
+                                   (a.id,)).fetchone()[0]
+            out.append({"id": a.id, "platform": a.platform, "language": a.language, "handle": a.handle,
+                        "paused": a.paused, "pause_reason": a.pause_reason, "warmup_until": a.warmup_until,
+                        "warming_up": a.warming_up(time.time()), "daily_cap": scheduler.daily_cap(cfg, a, time.time()),
+                        "waiting_posts": waiting})
+        return out
+
+    @app.post("/api/accounts")
+    def add_account(body: AccountBody):
+        try:
+            account_id = scheduler.add_account(db(), cfg, body.platform, body.language, body.handle, body.new_account)
+        except scheduler.ScheduleError as e:
+            raise HTTPException(400, str(e))
+        return {"ok": True, "id": account_id}
+
+    @app.post("/api/accounts/{account_id}/pause")
+    def pause_account(account_id: int, body: PauseBody):
+        conn = db()
+        if not conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
+            raise HTTPException(404, "account not found")
+        scheduler.set_paused(conn, cfg, account_id, True, body.reason)
+        return {"ok": True}
+
+    @app.post("/api/accounts/{account_id}/resume")
+    def resume_account(account_id: int):
+        conn = db()
+        if not conn.execute("SELECT 1 FROM accounts WHERE id = ?", (account_id,)).fetchone():
+            raise HTTPException(404, "account not found")
+        try:
+            scheduler.set_paused(conn, cfg, account_id, False)
+        except scheduler.ScheduleError as e:
+            raise HTTPException(400, str(e))
         return {"ok": True}
 
     # ---- links + campaigns --------------------------------------------------------

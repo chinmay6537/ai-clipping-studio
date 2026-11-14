@@ -2,20 +2,43 @@
 
 The command is built as a "filter graph", in this order:
   1. cut each kept segment out of the source and join them (the story cut)
-  2. reframe to 1080x1920 (layout)
-  3. punch-ins (zoom pushes) on the reframed picture
-  4. overlays that must NOT zoom: captions, hook box, streamer credit
-  5. audio: duck the stream under the voiceover, mix, normalise loudness
+  2. freeze frame on the payoff (meme edit), if planned
+  3. reframe to 1080x1920 (layout)
+  4. punch-ins and shake on the reframed picture
+  5. overlays that must NOT zoom: captions, hook box, emoji pop, streamer credit
+  6. audio: duck the stream under the voiceover, add sound effects, normalise loudness
+
+Times in the plan are in the clip's timeline BEFORE the freeze; everything
+after the freeze point is shifted by the freeze length here (meme.to_final_time).
 """
 from __future__ import annotations
 
 from pathlib import Path
 
+from PIL import Image
+
 from ..core import ffmpeg
 from ..core.config import Config
-from ..core.models import ClipPlan, Segment
-from . import captions, hook_overlay, punch_in
+from ..core.models import ClipPlan, Segment, Word
+from . import captions, hook_overlay, meme, punch_in, sfx
 from .layout import FACECAM_PANEL_HEIGHT, layout_filter
+
+AUDIO_FORMAT = "aresample=48000,aformat=sample_fmts=fltp:channel_layouts=stereo"
+
+
+def emoji_images(name: str, size: int, cfg: Config, work_dir: Path) -> tuple[Path, Path] | None:
+    """The emoji at 70% and 100% size: showing the small one for a few frames
+    first makes it "pop" in."""
+    src = cfg.root / "assets" / "emoji" / f"{name}.png"
+    if not src.exists():
+        return None
+    out = []
+    for scale, tag in ((0.7, "small"), (1.0, "full")):
+        path = work_dir / f"emoji_{name}_{tag}.png"
+        px = int(size * scale) // 2 * 2
+        Image.open(src).convert("RGBA").resize((px, px), Image.LANCZOS).save(path)
+        out.append(path)
+    return out[0], out[1]
 
 
 def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> Path:
@@ -25,6 +48,7 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
     safe = cfg.get("edit.safe_zone", {"top": 220, "bottom": 420, "left": 60, "right": 160})
     work_dir.mkdir(parents=True, exist_ok=True)
     out_path.parent.mkdir(parents=True, exist_ok=True)
+    final = lambda t: meme.to_final_time(t, plan)           # noqa: E731  (clip time -> rendered time)
 
     # Segments are in stream time; the source file starts at plan.source_offset.
     # (Clamped at 0: a cut can never reach before the start of a window file.)
@@ -44,27 +68,48 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
     for i, seg in enumerate(segments):
         a, b = seg.start - win_start, seg.end - win_start
         graph.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
-        graph.append(f"[as{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")
+        graph.append(f"[as{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,{AUDIO_FORMAT}[a{i}]")
     graph.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[vcat][acat]")
+    video, audio = "vcat", "acat"
 
-    # ---- 2. layout ----------------------------------------------------------
-    graph.append(layout_filter(plan.layout, width, height, plan.facecam))
+    # ---- 2. freeze frame ------------------------------------------------------
+    if plan.freeze_at is not None and plan.freeze_seconds > 0:
+        t, hold = plan.freeze_at, plan.freeze_seconds
+        graph += [
+            f"[{video}]split=3[fa][fb][fc]",
+            f"[fa]trim=end={t:.3f},setpts=PTS-STARTPTS[f1]",
+            # one frame, cloned for `hold` seconds
+            f"[fb]trim=start={t:.3f}:duration={1 / fps:.4f},setpts=PTS-STARTPTS,"
+            f"tpad=stop_mode=clone:stop_duration={hold:.3f},trim=duration={hold:.3f},setpts=PTS-STARTPTS[f2]",
+            f"[fc]trim=start={t:.3f},setpts=PTS-STARTPTS[f3]",
+            "[f1][f2][f3]concat=n=3:v=1:a=0[vfrozen]",
+            f"[{audio}]asplit=2[za][zb]",
+            f"[za]atrim=end={t:.3f},asetpts=PTS-STARTPTS[z1]",
+            f"aevalsrc=0|0:s=48000:d={hold:.3f},{AUDIO_FORMAT}[z2]",   # the stream goes silent; the impact SFX fills it
+            f"[zb]atrim=start={t:.3f},asetpts=PTS-STARTPTS[z3]",
+            "[z1][z2][z3]concat=n=3:v=0:a=1[afrozen]",
+        ]
+        video, audio = "vfrozen", "afrozen"
+
+    # ---- 3. layout ----------------------------------------------------------
+    graph.append(layout_filter(plan.layout, width, height, plan.facecam).replace("[vcat]", f"[{video}]", 1))
     graph.append(f"[base]fps={fps}[framed]")
     last = "framed"
 
-    # ---- 3. punch-ins -------------------------------------------------------
-    if plan.punch_times and cfg.get("edit.punch_in.enabled", True):
-        cmd_file = punch_in.write_sendcmd(plan.punch_times, plan.duration, fps, width, height,
-                                          float(cfg.get("edit.punch_in.max_zoom", 1.12)),
-                                          work_dir / "punch.cmd")
-        if cmd_file is not None:
-            graph.append(f"[{last}]sendcmd=f='{cmd_file}',crop@punch=w={width}:h={height}:x=0:y=0,"
-                         f"scale={width}:{height}[punched]")
-            last = "punched"
+    # ---- 4. punch-ins + shake -------------------------------------------------
+    punches = [final(t) for t in plan.punch_times] if cfg.get("edit.punch_in.enabled", True) else []
+    cmd_file = punch_in.write_sendcmd(punches, plan.duration, fps, width, height,
+                                      float(cfg.get("edit.punch_in.max_zoom", 1.12)),
+                                      work_dir / "punch.cmd", plan.shake_times)
+    if cmd_file is not None:
+        graph.append(f"[{last}]sendcmd=f='{cmd_file}',crop@punch=w={width}:h={height}:x=0:y=0,"
+                     f"scale={width}:{height}[punched]")
+        last = "punched"
 
-    # ---- 4. overlays --------------------------------------------------------
+    # ---- 5. overlays --------------------------------------------------------
     # Captions: a slideshow of transparent strips at a fixed height.
-    track = captions.build_caption_track(plan.words, plan.duration, cfg, work_dir)
+    words = [Word(final(w.start), final(w.end), w.text) for w in plan.words]
+    track = captions.build_caption_track(words, plan.duration, cfg, work_dir)
     if track is not None:
         inputs += ["-f", "concat", "-safe", "0", "-i", str(track)]
         strip_y, _ = captions.strip_geometry(cfg)
@@ -76,8 +121,30 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
         hook_png, box_w, box_h = hook_overlay.render_hook(plan.hook_text, cfg, work_dir / "hook.png")
         x, y = hook_overlay.hook_position(plan.layout, box_w, box_h, cfg)
         inputs += ["-i", str(hook_png)]
-        graph.append(f"[{last}][{next_input}:v]overlay={x}:{y}:enable='between(t,0,{plan.hook_seconds:.2f})'[hooked]")
+        graph.append(f"[{last}][{next_input}:v]overlay={x}:{y}:"
+                     f"enable='between(t,0,{final(plan.hook_seconds):.2f})'[hooked]")
         last, next_input = "hooked", next_input + 1
+
+    # Emoji pop at the payoff: small for a few frames, then full size.
+    if plan.emoji:
+        size = int(cfg.get("edit.meme.emoji_size", 250))
+        images = emoji_images(plan.emoji["name"], size, cfg, work_dir)
+        if images:
+            t0 = final(plan.emoji["t"])                 # on the payoff = while the freeze frame holds
+            t1, t2 = t0 + 0.1, t0 + float(plan.emoji.get("seconds", 1.3))
+            caption_top, _ = captions.strip_geometry(cfg)
+            y = caption_top - size - 30
+            if plan.emoji.get("side") == "left":
+                x_full = safe["left"] + 20
+            else:
+                x_full = width - safe["right"] - size - 20
+            small_px = int(size * 0.7) // 2 * 2
+            off = (size - small_px) // 2
+            inputs += ["-i", str(images[0]), "-i", str(images[1])]
+            graph.append(f"[{last}][{next_input}:v]overlay={x_full + off}:{y + off}:"
+                         f"enable='between(t,{t0:.2f},{t1:.2f})'[emo1]")
+            graph.append(f"[emo1][{next_input + 1}:v]overlay={x_full}:{y}:enable='between(t,{t1:.2f},{t2:.2f})'[emoji]")
+            last, next_input = "emoji", next_input + 2
 
     # Streamer credit: one still image shown for the whole clip.
     if plan.credit and cfg.get("edit.credit.enabled", True):
@@ -91,19 +158,31 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
 
     graph.append(f"[{last}]format=yuv420p[vout]")
 
-    # ---- 5. audio -----------------------------------------------------------
-    audio = "acat"
+    # ---- 6. audio -----------------------------------------------------------
+    mix = [audio]
     if plan.voice_path:
         start = float(cfg.get("voice.start_seconds", 0.15))
         duck_end = start + plan.voice_seconds + 0.2
         inputs += ["-i", str(plan.voice_path)]
         # Stream audio drops under the voice, then comes back.
-        graph.append(f"[acat]volume=volume={cfg.get('voice.duck_volume', 0.25)}:"
+        graph.append(f"[{audio}]volume=volume={cfg.get('voice.duck_volume', 0.25)}:"
                      f"enable='between(t,{start:.2f},{duck_end:.2f})'[ducked]")
-        graph.append(f"[{next_input}:a]aresample=48000,adelay={int(start * 1000)}:all=1,"
+        graph.append(f"[{next_input}:a]{AUDIO_FORMAT},adelay={int(start * 1000)}:all=1,"
                      f"volume={cfg.get('voice.gain', 1.5)}[voice]")
-        graph.append("[ducked][voice]amix=inputs=2:duration=first:normalize=0[mixed]")
-        audio, next_input = "mixed", next_input + 1
+        mix, next_input = ["ducked", "voice"], next_input + 1
+    for k, effect in enumerate(plan.sfx):
+        path = sfx.sfx_path(effect["name"], cfg)
+        if path is None:
+            continue
+        t = final(effect["t"])
+        inputs += ["-i", str(path)]
+        graph.append(f"[{next_input}:a]{AUDIO_FORMAT},adelay={int(t * 1000)}:all=1,"
+                     f"volume={float(effect.get('gain', 0.6)):.2f}[fx{k}]")
+        mix.append(f"fx{k}")
+        next_input += 1
+    if len(mix) > 1:
+        graph.append("".join(f"[{m}]" for m in mix) + f"amix=inputs={len(mix)}:duration=first:normalize=0[mixed]")
+        audio = "mixed"
     lufs = cfg.get("edit.loudness_lufs", -14)
     graph.append(f"[{audio}]loudnorm=I={lufs}:TP=-1.5:LRA=11,aresample=48000[aout]")
 

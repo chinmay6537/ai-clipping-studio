@@ -78,7 +78,15 @@ class ClipPlan:
     voice_seconds: float = 0.0
     punch_times: list[float] = field(default_factory=list)   # clip times of punch-ins
     source_offset: float = 0.0       # stream time where the `source` file starts (segments use stream time)
+    # Meme edits (see edit/meme.py). Times are in the clip's timeline before the freeze.
+    memes: bool = True               # quick fix can turn all of them off
+    sfx: list[dict] = field(default_factory=list)          # [{"t", "name", "gain"}]
+    freeze_at: float | None = None   # the picture holds here...
+    freeze_seconds: float = 0.0      # ...for this long
+    shake_times: list[float] = field(default_factory=list)  # rendered-video times
+    emoji: dict | None = None        # {"name", "t", "seconds", "side"}
 
     @property
     def duration(self) -> float:
-        return sum(seg.duration for seg in self.segments)
+        """Length of the rendered video (the freeze frame adds time)."""
+        return sum(seg.duration for seg in self.segments) + (self.freeze_seconds if self.freeze_at is not None else 0.0)

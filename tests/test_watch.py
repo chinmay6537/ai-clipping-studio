@@ -85,6 +85,8 @@ def test_recorder_makes_segments_in_real_time(tmp_path):
     deadline = time.time() + 15
     while rec.alive() and time.time() < deadline:
         time.sleep(0.2)
+    if rec.seg is not None:
+        rec.seg.wait(timeout=10)                 # the source ended first; let ffmpeg finish the list
     segments = rec.new_segments()
     rec.stop()
     assert len(segments) >= 3

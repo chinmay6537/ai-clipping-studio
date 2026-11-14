@@ -20,7 +20,7 @@ from .core.llm import make_provider
 from .core.models import Candidate, ChatMessage, ClipPlan, Word
 from .core.transcribe import make_transcriber
 from .detect import audio_spike, chat_spike, scorer, select
-from .edit import punch_in, voiceover
+from .edit import meme, punch_in, voiceover
 from .edit.layout import choose_layout, facecam_for_channel
 from .edit.render import render_clip
 from .campaigns import briefs
@@ -240,6 +240,7 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     metadata = write_metadata(facts, plan.hook_text, src.language, ctx.profile, provider, cfg)
 
     plan.punch_times = plan_punches(cfg, plan)
+    meme.plan_memes(cfg, plan, seed=clip_id)
     out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
     render_clip(plan, out_path, cfg, work_dir)
     qa = run_qa(cfg, plan, out_path, raw_window, bool(words), campaign)

@@ -67,7 +67,14 @@ so don't share it.
 - Add a stream by hand: **Streams** tab -> paste the link. VODs work the same way (add a time range to
   keep downloads small).
 
-## 6. Things to know
+## 6. Add your accounts
+
+In the dashboard **Accounts** tab, add each account you created (one per platform per language).
+Tick "brand-new account" for fresh accounts: they get 1 post a day for the first 10 days. If a platform
+ever warns or limits an account, press **Pause** right away: its scheduled posts are held, and new
+approvals skip it until you resume (held posts then get new times).
+
+## 7. Things to know
 
 | | |
 |---|---|

@@ -109,6 +109,10 @@ MIGRATIONS = [
     ("posts", "platform", "TEXT"),
     ("posts", "created_at", "REAL"),
     ("clips", "critic", "TEXT"),             # JSON: AI critic scores, summary, attempts
+    ("accounts", "pause_reason", "TEXT"),
+    ("accounts", "warmup_until", "REAL"),     # new accounts post at most publish.warmup_cap per day until then
+    ("posts", "scheduled_at", "REAL"),
+    ("posts", "status", "TEXT DEFAULT 'posted'"),   # scheduled | held | posted | skipped
 ]
 
 

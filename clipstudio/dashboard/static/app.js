@@ -28,12 +28,10 @@ async function loadSummary() {
   state.summary = s;
   const c = s.counts || {};
   $("#count-review").textContent = (c.review || 0) + (c.rendering || 0) + (c.failed_qa || 0) || "";
-  $("#count-approved").textContent = (c.approved || 0) + (c.posted || 0) || "";
+  $("#count-queue").textContent = s.due_posts ? `${s.due_posts} due` : "";
   $("#count-dropped").textContent = (c.dropped || 0) + (c.blocked || 0) || "";
-  const capChips = s.languages.map((lang) => {
-    const n = s.approved_today[lang] || 0;
-    return `<span class="stat ${n > s.daily_cap ? "bad" : ""}">${lang === "en" ? "EN" : "Hinglish"} today ${n}/${s.daily_cap}</span>`;
-  }).join("");
+  const capChips = (s.due_posts ? `<span class="stat bad">${s.due_posts} post${s.due_posts > 1 ? "s" : ""} due now</span>` : "") +
+    (s.paused_accounts ? `<span class="stat bad">${s.paused_accounts} account${s.paused_accounts > 1 ? "s" : ""} paused</span>` : "");
   const spend = s.spend_cap_usd ? `$${s.spend_today_usd.toFixed(2)} / $${s.spend_cap_usd.toFixed(2)}` : `$${s.spend_today_usd.toFixed(2)}`;
   $("#stats").innerHTML = `${capChips}<span class="stat">AI today ${spend}</span>` +
     `<span class="stat ${s.watcher_running ? "good" : "bad"}">${s.watcher_running ? `Watching ${s.streams}` : "Watcher off"}</span>` +
@@ -45,7 +43,8 @@ function showTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
-  ({ review: loadReview, approved: loadApproved, dropped: loadDropped, campaigns: loadCampaigns, streams: loadStreams })[tab]();
+  ({ review: loadReview, queue: loadQueue, dropped: loadDropped, campaigns: loadCampaigns, accounts: loadAccounts,
+     streams: loadStreams })[tab]();
 }
 
 // ---- review ---------------------------------------------------------------------
@@ -105,6 +104,7 @@ function reviewCard(clip, index) {
       <details class="fix"><summary>Quick fix</summary>
         <div class="fixgrid">
           <label class="toggle"><input type="checkbox" data-role="voice" ${clip.voice ? "checked" : ""}> AI voice on the hook</label>
+          <label class="toggle"><input type="checkbox" data-role="memes" ${clip.memes ? "checked" : ""}> Meme effects (freeze, shake, emoji, sounds)</label>
           <label>Cut from start (s)<input type="number" data-role="trim_start" min="0" step="0.5" value="0"></label>
           <label>Cut from end (s)<input type="number" data-role="trim_end" min="0" step="0.5" value="0"></label>
           <label style="grid-column:1/-1">Layout<select data-role="layout">${layouts}</select></label>
@@ -151,7 +151,8 @@ async function approve(card) {
   if (!platforms.length) return toast("Tick at least one platform first");
   try {
     const res = await post(`/api/clips/${card.dataset.id}/approve`, { platforms });
-    toast(res.warning || "Approved - export pack ready in the Approved tab", res.warning ? 6000 : 3200);
+    const plan = res.scheduled.map((p) => `${PLATFORM_NAMES[p.platform]} ${when(p.scheduled_at)}`).join(", ");
+    toast(`Scheduled: ${plan}${res.problems.length ? " · Skipped: " + res.problems.join("; ") : ""}`, res.problems.length ? 8000 : 4500);
     removeCard(card);
   } catch (e) { toast(e.message, 6000); }
 }
@@ -182,6 +183,8 @@ function fixChanges(card) {
   const changes = {};
   const voice = card.querySelector('[data-role="voice"]').checked;
   if (voice !== clip.voice) changes.voice = voice;
+  const memes = card.querySelector('[data-role="memes"]').checked;
+  if (memes !== clip.memes) changes.memes = memes;
   const ts = parseFloat(card.querySelector('[data-role="trim_start"]').value) || 0;
   const te = parseFloat(card.querySelector('[data-role="trim_end"]').value) || 0;
   if (ts < 0 || te < 0) return null;
@@ -248,7 +251,7 @@ $("#review-list").addEventListener("click", (e) => {
   if (act === "fix") {
     const changes = fixChanges(card);
     if (changes === null) return toast("Cut times cannot be negative");
-    if (!Object.keys(changes).length) return toast("Change something first (voice, cut or layout)");
+    if (!Object.keys(changes).length) return toast("Change something first (voice, effects, cut or layout)");
     fix(card, changes);
   }
 });
@@ -279,56 +282,123 @@ document.addEventListener("keydown", (e) => {
   e.preventDefault();
 });
 
-// ---- approved ---------------------------------------------------------------------
-function approvedCard(clip) {
-  const texts = (clip.metadata.texts) || {};
-  const boxes = Object.entries(texts).map(([p, t]) => {
-    const full = [t.title, t.text].filter(Boolean).join("\n\n");
-    return `<div class="textbox"><header><strong>${PLATFORM_NAMES[p] || p}</strong>
-      <button class="secondary" data-copy="${esc(full)}">Copy caption</button></header><pre>${esc(full)}</pre>
-      ${t.pinned_comment ? `<small class="why">Pinned comment: ${esc(t.pinned_comment)}</small>` : ""}</div>`;
-  }).join("");
-  const posted = clip.posts.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener" class="chip good">${PLATFORM_NAMES[p.platform]} posted</a>`).join("");
-  const options = clip.platforms.map((p) => `<option value="${p}">${PLATFORM_NAMES[p]}</option>`).join("");
+// ---- post queue -----------------------------------------------------------------------
+function when(unix) {
+  if (!unix) return "";
+  const d = new Date(unix * 1000), now = new Date();
+  const day = d.toDateString() === now.toDateString() ? "today"
+    : d.toDateString() === new Date(now.getTime() + 86400000).toDateString() ? "tomorrow"
+    : d.toLocaleDateString(undefined, { weekday: "short", day: "numeric", month: "short" });
+  return `${day} ${d.toLocaleTimeString(undefined, { hour: "2-digit", minute: "2-digit" })}`;
+}
+
+function queueCard(p) {
+  const t = p.text || {};
+  const full = [t.title, t.text].filter(Boolean).join("\n\n");
+  const state = p.status === "held" ? `<span class="chip bad">held - account paused</span>`
+    : p.due ? `<span class="chip bad">due now</span>` : `<span class="chip">${esc(when(p.scheduled_at))}</span>`;
   return `
-  <article class="card" data-id="${clip.id}">
-    <div class="videobox"><video src="/api/clips/${clip.id}/video?v=${clip.version}" muted loop playsinline preload="metadata" controls></video></div>
+  <article class="card" data-post="${p.id}">
+    <div class="videobox"><video src="/api/clips/${p.clip.id}/video?v=${p.clip.version}" muted loop playsinline preload="metadata" controls></video></div>
     <div class="body">
-      <div class="chips">${chipsFor(clip)}${posted}</div>
-      <div class="actions"><a class="button primary" href="/api/clips/${clip.id}/export">Download export pack</a></div>
-      <div class="texts">${boxes}</div>
+      <div class="chips"><span class="chip warn">${PLATFORM_NAMES[p.platform]}</span>${p.account ? `<span class="chip">@${esc(p.account)}</span>` : `<span class="chip bad">no account added</span>`}
+        <span class="chip">${p.clip.language === "en" ? "English" : "Hinglish"}</span>${state}</div>
+      <div class="textbox"><header><strong>Caption</strong><button class="secondary" data-copy="${esc(full)}">Copy</button></header>
+        <pre>${esc(full)}</pre>${t.pinned_comment ? `<small class="why">Pinned comment: ${esc(t.pinned_comment)}</small>` : ""}</div>
+      <div class="actions">${p.clip.has_export ? `<a class="button" href="/api/clips/${p.clip.id}/export">Download pack</a>` : ""}
+        <button class="secondary" data-act="skip">Skip</button></div>
       <form class="actions" data-role="posted">
-        <select name="platform" aria-label="Platform">${options}</select>
-        <input name="url" placeholder="Paste the post link" aria-label="Post link" required>
-        <button class="secondary" type="submit">Mark posted</button>
+        <input name="url" placeholder="Paste the ${PLATFORM_NAMES[p.platform]} post link" aria-label="Post link" required>
+        <button class="primary" type="submit">Mark posted</button>
       </form>
     </div>
   </article>`;
 }
 
-async function loadApproved() {
-  const clips = await api("/api/clips?status=approved");
-  const list = $("#approved-list");
-  list.innerHTML = clips.length ? clips.map(approvedCard).join("") : `<p class="empty">No approved clips yet.</p>`;
+async function loadQueue() {
+  const [queue, done] = await Promise.all([api("/api/posts?status=queue"), api("/api/posts?status=done&limit=20")]);
+  const list = $("#queue-list");
+  list.innerHTML = queue.length ? queue.map(queueCard).join("") : `<p class="empty">Nothing to post. Approved clips are scheduled here.</p>`;
   setupVideos(list);
+  $("#posted-list").innerHTML = done.length ? `<table><thead><tr><th>When</th><th>Platform</th><th>Account</th><th>Link</th></tr></thead><tbody>` +
+    done.map((p) => `<tr><td>${esc(when(p.posted_at || p.scheduled_at))}</td><td>${PLATFORM_NAMES[p.platform]}</td>
+      <td>${p.account ? "@" + esc(p.account) : "—"}</td><td>${p.status === "skipped" ? "skipped" : `<a href="${esc(p.url)}" target="_blank" rel="noopener">open</a>`}</td></tr>`).join("") +
+    `</tbody></table>` : `<p class="why">No posts yet.</p>`;
 }
 
-$("#approved-list").addEventListener("click", async (e) => {
-  const button = e.target.closest("[data-copy]");
-  if (!button) return;
-  try { await navigator.clipboard.writeText(button.dataset.copy); toast("Caption copied"); }
-  catch { toast("Copy failed - select the text and copy it by hand"); }
+$("#queue-list").addEventListener("click", async (e) => {
+  const copy = e.target.closest("[data-copy]");
+  if (copy) {
+    try { await navigator.clipboard.writeText(copy.dataset.copy); toast("Caption copied"); }
+    catch { toast("Copy failed - select the text and copy it by hand"); }
+    return;
+  }
+  if (e.target.closest("[data-act]")?.dataset.act === "skip") {
+    const card = e.target.closest("[data-post]");
+    try { await post(`/api/posts/${card.dataset.post}/skip`, {}); toast("Skipped"); loadQueue(); loadSummary(); }
+    catch (err) { toast(err.message, 6000); }
+  }
 });
-$("#approved-list").addEventListener("submit", async (e) => {
+$("#queue-list").addEventListener("submit", async (e) => {
   e.preventDefault();
   const form = e.target;
-  const card = cardOf(form);
+  const card = form.closest("[data-post]");
   try {
-    await post(`/api/clips/${card.dataset.id}/posted`, { platform: form.platform.value, url: form.url.value.trim() });
-    toast("Saved");
-    loadApproved();
+    await post(`/api/posts/${card.dataset.post}/posted`, { url: form.url.value.trim() });
+    toast("Marked as posted");
+    loadQueue();
+    loadSummary();
   } catch (err) { toast(err.message, 6000); }
 });
+
+// ---- accounts ----------------------------------------------------------------------------
+async function loadAccounts() {
+  const accounts = await api("/api/accounts");
+  $("#account-list").innerHTML = accounts.length ? `<table><thead><tr><th>Account</th><th>Set</th><th>Cap / day</th><th>Status</th><th>Waiting</th><th></th></tr></thead><tbody>` +
+    accounts.map((a) => `<tr data-account="${a.id}"><td>${PLATFORM_NAMES[a.platform]} @${esc(a.handle)}</td>
+      <td>${a.language === "en" ? "English" : "Hinglish"}</td>
+      <td>${a.daily_cap}${a.warming_up ? ` (warm-up until ${esc(new Date(a.warmup_until * 1000).toLocaleDateString())})` : ""}</td>
+      <td>${a.paused ? `<span class="chip bad">paused</span> <span class="why">${esc(a.pause_reason)}</span>` : `<span class="chip good">active</span>`}</td>
+      <td>${a.waiting_posts}</td>
+      <td>${a.paused ? `<button class="secondary" data-act="resume">Resume</button>`
+        : `<button class="danger" data-act="pause">Pause</button>`}</td></tr>`).join("") + `</tbody></table>`
+    : `<p class="why">No accounts yet. Clips are still scheduled per platform, but add your accounts to get warm-up limits and pausing.</p>`;
+}
+
+$("#account-list").addEventListener("click", async (e) => {
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (!act) return;
+  const id = e.target.closest("[data-account]").dataset.account;
+  try {
+    if (act === "pause") {
+      const reason = prompt("Why are you pausing this account? (e.g. 'TikTok warning: unoriginal content')");
+      if (reason === null) return;
+      await post(`/api/accounts/${id}/pause`, { reason });
+      toast("Paused - its scheduled posts are on hold");
+    } else {
+      await post(`/api/accounts/${id}/resume`, {});
+      toast("Resumed - held posts got new times");
+    }
+    loadAccounts();
+    loadSummary();
+  } catch (err) { toast(err.message, 6000); }
+});
+
+$("#account-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const error = $("#account-error");
+  const handle = f.handle.value.trim().replace(/^@/, "");
+  if (!/^[A-Za-z0-9._]{2,40}$/.test(handle)) { error.textContent = "Handles use letters, numbers, dots and underscores."; return; }
+  error.textContent = "";
+  try {
+    await post("/api/accounts", { platform: f.platform.value, language: f.language.value, handle, new_account: f.new_account.checked });
+    toast("Account added");
+    f.reset();
+    loadAccounts();
+  } catch (err) { error.textContent = err.message; }
+});
+$("#account-form").addEventListener("input", () => ($("#account-error").textContent = ""));
 
 // ---- dropped ----------------------------------------------------------------------------
 async function loadDropped() {

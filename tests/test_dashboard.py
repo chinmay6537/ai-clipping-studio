@@ -63,6 +63,7 @@ def test_approve_builds_export_pack(studio):
     res = client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["youtube", "tiktok"]})
     assert res.status_code == 200, res.text
     assert set(res.json()["texts"]) == {"youtube", "tiktok"}
+    assert {p["platform"] for p in res.json()["scheduled"]} == {"youtube", "tiktok"}      # the scheduler gave slots
     clip = client.get(f"/api/clips/{clip_id}").json()
     assert clip["status"] == "approved" and clip["has_export"] and clip["platforms"] == ["youtube", "tiktok"]
     zipped = client.get(f"/api/clips/{clip_id}/export")
@@ -73,11 +74,16 @@ def test_approve_builds_export_pack(studio):
     assert client.get("/api/summary").json()["approved_today"] == {"en": 1}
     assert client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["x"]}).status_code == 400   # only once
 
-    bad = client.post(f"/api/clips/{clip_id}/posted", json={"platform": "tiktok", "url": "not a link"})
-    assert bad.status_code == 400
-    good = client.post(f"/api/clips/{clip_id}/posted", json={"platform": "tiktok", "url": "https://tiktok.com/@me/video/1"})
-    assert good.status_code == 200
-    assert client.get(f"/api/clips/{clip_id}").json()["posts"][0]["platform"] == "tiktok"
+    queue = client.get("/api/posts?status=queue").json()
+    assert len(queue) == 2 and all(p["text"]["text"] for p in queue)                    # captions ready to copy
+    tiktok = next(p for p in queue if p["platform"] == "tiktok")
+    assert client.post(f"/api/posts/{tiktok['id']}/posted", json={"url": "not a link"}).status_code == 400
+    assert client.post(f"/api/posts/{tiktok['id']}/posted", json={"url": "https://tiktok.com/@me/video/1"}).status_code == 200
+    youtube = next(p for p in queue if p["platform"] == "youtube")
+    assert client.post(f"/api/posts/{youtube['id']}/skip").status_code == 200
+    assert client.get(f"/api/clips/{clip_id}").json()["status"] == "posted"            # nothing left waiting
+    assert client.get("/api/posts?status=queue").json() == []
+    assert len(client.get("/api/posts?status=done").json()) == 2
 
 
 def test_campaign_rules_block_a_wrong_platform(studio):
@@ -150,3 +156,18 @@ def test_dropped_clips_can_be_restored_but_blocked_ones_cannot(studio):
     dbmod.update(conn, "clips", clip_id, status="blocked")
     assert client.post(f"/api/clips/{clip_id}/restore").status_code == 400
     assert client.get("/api/summary").json()["disk_free_gb"] > 0
+
+
+def test_accounts_and_pausing_through_the_api(studio):
+    client, clip_id, _, _ = studio
+    assert client.post("/api/accounts", json={"platform": "tiktok", "language": "en", "handle": "@myclips"}).status_code == 200
+    assert client.post("/api/accounts", json={"platform": "tiktok", "language": "en", "handle": "other"}).status_code == 400
+    account = client.get("/api/accounts").json()[0]
+    assert account["handle"] == "myclips" and account["warming_up"] and account["daily_cap"] == 1
+    assert client.post(f"/api/accounts/{account['id']}/pause", json={"reason": "TikTok warning"}).status_code == 200
+    blocked = client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["tiktok"]})
+    assert blocked.status_code == 400 and "paused" in blocked.json()["error"]
+    assert client.get("/api/summary").json()["paused_accounts"] == 1
+    assert client.post(f"/api/accounts/{account['id']}/resume").status_code == 200
+    ok = client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["tiktok"]})
+    assert ok.status_code == 200 and ok.json()["scheduled"][0]["account"] == "myclips"

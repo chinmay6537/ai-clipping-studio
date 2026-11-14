@@ -9,6 +9,7 @@ turn it into a crop box. ffmpeg's `sendcmd` filter feeds those boxes to the
 """
 from __future__ import annotations
 
+import math
 from pathlib import Path
 
 RISE, HOLD, FALL = 0.20, 0.90, 0.60      # seconds: fast in, hold, slow out
@@ -59,22 +60,40 @@ def zoom_at(t: float, times: list[float], max_zoom: float) -> float:
     return 1.0 + (max_zoom - 1.0) * amount
 
 
+SHAKE_SECONDS, SHAKE_ZOOM, SHAKE_PIXELS = 0.4, 1.06, 18
+
+
+def shake_offset(t: float, shakes: list[float]) -> tuple[int, int]:
+    """A quick, decaying jitter (in pixels) right after each shake time."""
+    for s in shakes:
+        dt = t - s
+        if 0 <= dt < SHAKE_SECONDS:
+            amp = SHAKE_PIXELS * (1 - dt / SHAKE_SECONDS)
+            return int(round(amp * math.sin(dt * 95))), int(round(amp * math.cos(dt * 71)))
+    return 0, 0
+
+
 def write_sendcmd(times: list[float], duration: float, fps: int, width: int, height: int,
-                  max_zoom: float, out_path: Path) -> Path | None:
+                  max_zoom: float, out_path: Path, shakes: list[float] | None = None) -> Path | None:
     """Writes the per-frame crop commands for ffmpeg. Returns None if there
-    are no punch-ins."""
-    if not times:
+    are no punch-ins or shakes."""
+    shakes = shakes or []
+    if not times and not shakes:
         return None
-    lines, last = [], (width, height)
+    lines, last = [], (width, height, 0, 0)
     for n in range(int(duration * fps) + 1):
         t = n / fps
         z = zoom_at(t, times, max_zoom)
+        dx, dy = shake_offset(t, shakes)
+        if dx or dy:
+            z = max(z, SHAKE_ZOOM)                       # a shake needs a little room around the crop
         w = int(width / z) // 2 * 2                      # even numbers keep the encoder happy
         h = int(height / z) // 2 * 2
-        if (w, h) != last:
-            x, y = (width - w) // 2, (height - h) // 2   # stay centred: push in, do not pan
+        x = min(max((width - w) // 2 + dx, 0), width - w)   # centred push; the shake nudges it
+        y = min(max((height - h) // 2 + dy, 0), height - h)
+        if (w, h, x, y) != last:
             lines.append(f"{t:.4f} crop@punch w {w}, crop@punch h {h}, crop@punch x {x}, crop@punch y {y};")
-            last = (w, h)
+            last = (w, h, x, y)
     out_path.parent.mkdir(parents=True, exist_ok=True)
     out_path.write_text("\n".join(lines) + "\n", encoding="utf-8")
     return out_path
