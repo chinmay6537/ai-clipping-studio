@@ -7,3 +7,4 @@ data/
 out/
 txt_copies/
 .DS_Store
+.claude/

@@ -32,6 +32,43 @@ def _total(segments: list[Segment]) -> float:
     return sum(s.duration for s in segments)
 
 
+def retime_words(words: list[Word], main_segments: list[Segment], shift: float = 0.0) -> list[Word]:
+    """Maps words from stream time to clip time. Words that were cut out are
+    dropped. `shift` is the length of a cold-open teaser in front, if any."""
+    out = []
+    for w in words:
+        a, b = source_to_clip_time(w.start, main_segments), source_to_clip_time(w.end, main_segments)
+        if a is not None and b is not None and b > a:
+            out.append(Word(a + shift, b + shift, w.text))
+    return out
+
+
+def trim_back(segments: list[Segment], seconds: float, words: list[Word]) -> list[Segment]:
+    """Removes `seconds` of playtime from the end, never cutting mid-word
+    (the new end moves back to the start of a word it would split)."""
+    out = [Segment(s.start, s.end) for s in segments]
+    left = seconds
+    while out and left > 1e-6:
+        last = out[-1]
+        if last.duration <= left:
+            left -= last.duration
+            out.pop()
+        else:
+            new_end = last.end - left
+            for w in words:
+                if w.start < new_end < w.end:
+                    new_end = w.start
+            last.end = new_end
+            left = 0
+            if last.duration <= 0.05:
+                out.pop()
+    return out
+
+
+def trim_front(segments: list[Segment], seconds: float, words: list[Word]) -> list[Segment]:
+    return _trim_front(segments, seconds, words)
+
+
 def _trim_front(segments: list[Segment], seconds: float, words: list[Word]) -> list[Segment]:
     """Removes `seconds` of playtime from the start of the cut, then snaps
     the new start forward so it does not land inside a word."""
@@ -132,11 +169,7 @@ def build_cut(start: float, end: float, peak: float, words: list[Word], cfg: Con
         peak_clip = source_to_clip_time(peak, segments)
 
     # 6. Re-time caption words to clip time (words that were cut out are dropped).
-    retimed = []
-    for w in words:
-        a, b = source_to_clip_time(w.start, segments), source_to_clip_time(w.end, segments)
-        if a is not None and b is not None and b > a:
-            retimed.append(Word(a, b, w.text))
+    retimed = retime_words(words, segments)
 
     # 7. Cold open: show the peak first as a teaser, then play from the setup.
     cold = bool(cfg.get("story.cold_open", True)) and peak_clip is not None and peak_clip > 5.0

@@ -29,6 +29,20 @@ class Config:
             node = node[key]
         return node
 
+    def with_overrides(self, overrides: dict) -> "Config":
+        """A copy with some dotted keys changed, e.g. a campaign's length rules:
+        cfg.with_overrides({"story.max_seconds": 30})"""
+        import copy
+
+        data = copy.deepcopy(self.data)
+        for dotted, value in overrides.items():
+            node = data
+            keys = dotted.split(".")
+            for key in keys[:-1]:
+                node = node.setdefault(key, {})
+            node[keys[-1]] = value
+        return Config(data, self.root)
+
     def path(self, dotted: str, default: str) -> Path:
         """Returns a folder/file path from the config, made absolute."""
         p = Path(self.get(dotted, default))

@@ -1,0 +1,389 @@
+"""Review dashboard: watch once, approve.
+
+A small FastAPI app plus one HTML page (no build step). Works on the laptop
+and on a phone on the same Wi-Fi; a secret token keeps others on the
+network out.
+
+    python -m clipstudio dashboard          (review only)
+    python -m clipstudio run                (watcher + dashboard in one process)
+"""
+from __future__ import annotations
+
+import os
+import secrets
+import socket
+import threading
+import time
+from concurrent.futures import ThreadPoolExecutor
+from pathlib import Path
+
+from fastapi import FastAPI, HTTPException, Request
+from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+from pydantic import BaseModel
+
+from ..campaigns import briefs
+from ..core import db as dbmod
+from ..core.config import Config
+from ..edit.quickfix import FixError, apply_fix
+from ..hooks import engine as hook_engine
+from ..inputs.urls import parse_url
+from ..inputs.vod import parse_clock
+from ..publish import export_pack
+from ..writer.metadata import PLATFORMS, platform_texts
+
+STATIC = Path(__file__).parent / "static"
+REJECT_REASONS = ["boring / no payoff", "wrong moment or cut", "hook doesn't fit", "bad edit or audio",
+                  "misleading", "sensitive content", "duplicate", "other"]
+
+
+def get_token(cfg: Config) -> str:
+    """DASHBOARD_TOKEN from .env, or a generated one saved in data/dashboard_token."""
+    token = os.environ.get("DASHBOARD_TOKEN", "").strip()
+    if token:
+        return token
+    path = cfg.path("paths.database", "data/studio.db").parent / "dashboard_token"
+    if path.exists():
+        return path.read_text().strip()
+    path.parent.mkdir(parents=True, exist_ok=True)
+    token = secrets.token_urlsafe(16)
+    path.write_text(token)
+    return token
+
+
+def lan_address() -> str:
+    """This computer's address on the Wi-Fi (what the phone should open)."""
+    try:
+        with socket.socket(socket.AF_INET, socket.SOCK_DGRAM) as s:
+            s.connect(("10.255.255.255", 1))       # no packet is sent; this just picks the right interface
+            return s.getsockname()[0]
+    except OSError:
+        return "127.0.0.1"
+
+
+class ApproveBody(BaseModel):
+    platforms: list[str]
+
+
+class RejectBody(BaseModel):
+    reason: str
+
+
+class FixBody(BaseModel):
+    hook_index: int | None = None
+    voice: bool | None = None
+    trim_start: float = 0.0
+    trim_end: float = 0.0
+    layout: str | None = None
+
+
+class PostedBody(BaseModel):
+    platform: str
+    url: str
+
+
+class InputBody(BaseModel):
+    url: str
+    language: str = "en"
+    start: str | None = None
+    end: str | None = None
+
+
+class CampaignBody(BaseModel):
+    name: str
+    marketplace: str = ""
+    rate_per_1k: float = 0.0
+    min_payout: float = 0.0
+    max_payout: float = 0.0
+    streamers: list[str] = []
+    required_tags: list[str] = []
+    required_text: str = ""
+    required_mentions: list[str] = []
+    allowed_platforms: list[str] = []
+    languages: list[str] = []
+    min_seconds: float = 0.0
+    max_seconds: float = 0.0
+    budget: float = 0.0
+    deadline: str = ""
+
+
+def create_app(cfg: Config, context_factory=None) -> FastAPI:
+    """Builds the app. `context_factory` makes a pipeline Context for re-renders
+    (tests pass one with offline settings)."""
+    from ..pipeline import Context
+
+    app = FastAPI(title="AI Clipping Studio", docs_url=None, redoc_url=None)
+    token = get_token(cfg)
+    db_path = cfg.path("paths.database", "data/studio.db")
+    renderer = ThreadPoolExecutor(max_workers=1)          # one re-render at a time (CPU)
+    fix_errors: dict[int, str] = {}
+    local = threading.local()
+    make_context = context_factory or (lambda: Context.create(cfg, log=print))
+
+    def db():
+        return dbmod.connect(db_path)
+
+    def render_context():
+        if not hasattr(local, "ctx"):
+            local.ctx = make_context()
+        return local.ctx
+
+    # ---- security: every page and API call needs the token -------------------
+    @app.middleware("http")
+    async def require_token(request: Request, call_next):
+        if request.url.path.startswith("/static/"):
+            return await call_next(request)
+        given = (request.query_params.get("token") or request.cookies.get("cs_token")
+                 or request.headers.get("x-token") or "")
+        if not secrets.compare_digest(given, token):
+            return HTMLResponse("<h3>Locked</h3><p>Open the dashboard link printed in the terminal "
+                                "(it contains the access token).</p>", status_code=401)
+        response = await call_next(request)
+        if request.query_params.get("token"):
+            response.set_cookie("cs_token", token, max_age=30 * 86400, httponly=True, samesite="lax")
+        return response
+
+    app.mount("/static", StaticFiles(directory=STATIC), name="static")
+
+    @app.get("/", response_class=HTMLResponse)
+    def index():
+        return (STATIC / "index.html").read_text(encoding="utf-8")
+
+    # ---- helpers ----------------------------------------------------------------
+    def clip_row(conn, clip_id: int):
+        row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "clip not found")
+        return row
+
+    def clip_json(conn, row) -> dict:
+        plan = dbmod.loads(row["plan"], {}) or {}
+        qa = dbmod.loads(row["qa"], {}) or {}
+        moment = conn.execute(
+            "SELECT m.*, s.channel, s.platform FROM moments m LEFT JOIN streams s ON s.id = m.stream_id "
+            "WHERE m.id = ?", (row["moment_id"],)).fetchone()
+        campaign = briefs.get(conn, row["campaign_id"])
+        failed = []
+        if qa:
+            failed = [n for part in ("technical", "originality") for n, c in qa.get(part, {}).get("checks", {}).items()
+                      if not c["ok"]] + qa.get("campaign", [])
+        posts = [dict(p) for p in conn.execute("SELECT platform, url, posted_at FROM posts WHERE clip_id = ?",
+                                               (row["id"],))]
+        return {
+            "id": row["id"], "status": row["status"], "version": row["version"] or 1,
+            "duration": round(row["duration"] or 0, 1), "language": row["language"],
+            "hook": row["hook"], "hooks": dbmod.loads(row["hooks"], []) or [], "hook_index": plan.get("hook_index", 0),
+            "title": row["title"], "metadata": dbmod.loads(row["metadata"], {}) or {},
+            "virality": moment["virality"] if moment else None, "cheap_score": moment["cheap_score"] if moment else None,
+            "moment_type": moment["moment_type"] if moment else "", "why": moment["why"] if moment else "",
+            "channel": moment["channel"] if moment else "", "platform": moment["platform"] if moment else "",
+            "qa_passed": bool(qa.get("passed")), "qa_failed": failed,
+            "layout": plan.get("layout"), "voice": bool(plan.get("voice_path")),
+            "facecam": bool(plan.get("facecam")), "can_fix": "source_words" in plan,
+            "campaign": campaign.as_dict() if campaign else None,
+            "platforms": dbmod.loads(row["platforms"], []) or [], "has_export": bool(row["export_path"]),
+            "reject_reason": row["reject_reason"], "posts": posts, "error": fix_errors.get(row["id"], ""),
+            "created_at": row["created_at"], "approved_at": row["approved_at"],
+        }
+
+    def midnight() -> float:
+        now = time.localtime()
+        return time.mktime((now.tm_year, now.tm_mon, now.tm_mday, 0, 0, 0, 0, 0, -1))
+
+    # ---- summary / health ---------------------------------------------------------
+    @app.get("/api/summary")
+    def summary():
+        conn = db()
+        counts = dict(conn.execute("SELECT status, COUNT(*) FROM clips GROUP BY status").fetchall())
+        approved_today = dict(conn.execute(
+            "SELECT language, COUNT(*) FROM clips WHERE approved_at >= ? GROUP BY language", (midnight(),)).fetchall())
+        health = read_health()
+        return {"counts": counts, "approved_today": approved_today,
+                "daily_cap": int(cfg.get("publish.daily_cap", 3)),
+                "spend_today_usd": round(dbmod.spend_today_usd(conn), 4),
+                "spend_cap_usd": float(cfg.get("llm.daily_cap_usd", 0) or 0),
+                "watcher_running": health["running"], "streams": len(health.get("streams", [])),
+                "platforms": list(cfg.get("publish.platforms", list(PLATFORMS))),
+                "all_platforms": list(PLATFORMS), "reject_reasons": REJECT_REASONS,
+                "languages": ["en", "hinglish"]}
+
+    def read_health() -> dict:
+        import json
+        path = cfg.path("paths.health", "data/health.json")
+        if not path.exists():
+            return {"running": False, "streams": []}
+        data = json.loads(path.read_text())
+        data["running"] = time.time() - float(data.get("updated", 0)) < 30
+        return data
+
+    @app.get("/api/health")
+    def health():
+        conn = db()
+        data = read_health()
+        data["inputs"] = [dict(r) for r in conn.execute(
+            "SELECT id, url, kind, language, status, note, created_at FROM inputs ORDER BY id DESC LIMIT 20")]
+        return data
+
+    # ---- clips ----------------------------------------------------------------------
+    @app.get("/api/clips")
+    def list_clips(status: str = "review", limit: int = 100):
+        conn = db()
+        statuses = {"review": ("review", "rendering", "failed_qa"), "approved": ("approved", "posted"),
+                    "rejected": ("rejected",)}.get(status, (status,))
+        marks = ",".join("?" for _ in statuses)
+        order = "approved_at DESC" if status == "approved" else "id DESC"
+        rows = conn.execute(f"SELECT * FROM clips WHERE status IN ({marks}) ORDER BY {order} LIMIT ?",
+                            (*statuses, limit)).fetchall()
+        return [clip_json(conn, r) for r in rows]
+
+    @app.get("/api/clips/{clip_id}")
+    def get_clip(clip_id: int):
+        conn = db()
+        return clip_json(conn, clip_row(conn, clip_id))
+
+    @app.get("/api/clips/{clip_id}/video")
+    def video(clip_id: int):
+        row = clip_row(db(), clip_id)
+        if not row["path"] or not Path(row["path"]).exists():
+            raise HTTPException(404, "video file missing")
+        return FileResponse(row["path"], media_type="video/mp4")      # supports range requests (phones need them)
+
+    @app.get("/api/clips/{clip_id}/texts")
+    def texts(clip_id: int, platforms: str = ""):
+        conn = db()
+        row = clip_row(conn, clip_id)
+        chosen = [p for p in platforms.split(",") if p] or dbmod.loads(row["platforms"], []) or \
+            list(cfg.get("publish.platforms", list(PLATFORMS)))
+        return build_texts(conn, row, chosen)
+
+    def build_texts(conn, row, chosen: list[str]) -> dict:
+        plan = dbmod.loads(row["plan"], {}) or {}
+        return platform_texts(dbmod.loads(row["metadata"], {}) or {}, chosen, plan.get("credit", ""),
+                              bool(plan.get("voice_path")), row["language"], cfg, briefs.get(conn, row["campaign_id"]))
+
+    @app.post("/api/clips/{clip_id}/approve")
+    def approve(clip_id: int, body: ApproveBody):
+        conn = db()
+        row = clip_row(conn, clip_id)
+        if row["status"] not in ("review",):
+            raise HTTPException(400, f"clip is '{row['status']}', only clips waiting for review can be approved")
+        chosen = [p for p in body.platforms if p in PLATFORMS]
+        if not chosen:
+            raise HTTPException(400, "pick at least one platform")
+        campaign = briefs.get(conn, row["campaign_id"])
+        plan = dbmod.loads(row["plan"], {}) or {}
+        platform_text = build_texts(conn, row, chosen)
+        teaser = float(cfg.get("story.cold_open_seconds", 1.0)) if plan.get("cold_open") else 0.0
+        problems = briefs.problems(campaign, (row["duration"] or 0) - teaser, chosen, platform_text)
+        if problems:
+            raise HTTPException(400, "campaign rules: " + "; ".join(problems))
+        clip = {"id": row["id"], "path": row["path"], "language": row["language"], "voice": bool(plan.get("voice_path"))}
+        zip_path = export_pack.build(cfg, clip, platform_text, campaign)
+        meta = dbmod.loads(row["metadata"], {}) or {}
+        meta["texts"] = platform_text
+        dbmod.update(conn, "clips", clip_id, status="approved", platforms=chosen, approved_at=time.time(),
+                     export_path=str(zip_path), metadata=meta)
+        today = conn.execute("SELECT COUNT(*) FROM clips WHERE approved_at >= ? AND language = ?",
+                             (midnight(), row["language"])).fetchone()[0]
+        cap = int(cfg.get("publish.daily_cap", 3))
+        warning = (f"{today} {row['language']} clips approved today - over the daily cap of {cap}; "
+                   f"post the extra ones tomorrow") if today > cap else ""
+        return {"ok": True, "warning": warning, "texts": platform_text}
+
+    @app.post("/api/clips/{clip_id}/reject")
+    def reject(clip_id: int, body: RejectBody):
+        conn = db()
+        clip_row(conn, clip_id)
+        dbmod.update(conn, "clips", clip_id, status="rejected", reject_reason=body.reason[:200])
+        hook_engine.forget(conn, clip_id)               # its hook never reached an audience: free it again
+        return {"ok": True}
+
+    @app.post("/api/clips/{clip_id}/fix")
+    def fix(clip_id: int, body: FixBody):
+        conn = db()
+        row = clip_row(conn, clip_id)
+        if row["status"] == "rendering":
+            raise HTTPException(409, "this clip is already re-rendering")
+        if row["status"] not in ("review", "failed_qa"):
+            raise HTTPException(400, "only clips waiting for review can be changed")
+        previous = row["status"]
+        dbmod.update(conn, "clips", clip_id, status="rendering")
+        fix_errors.pop(clip_id, None)
+
+        def job():
+            ctx = render_context()
+            try:
+                apply_fix(ctx, clip_id, body.hook_index, body.voice, body.trim_start, body.trim_end, body.layout)
+            except Exception as e:                      # FixError, ffmpeg failure, ...
+                fix_errors[clip_id] = str(e) if isinstance(e, FixError) else f"re-render failed: {e}"[:300]
+                dbmod.update(ctx.conn, "clips", clip_id, status=previous)
+
+        renderer.submit(job)
+        return {"ok": True, "status": "rendering"}
+
+    @app.get("/api/clips/{clip_id}/export")
+    def export(clip_id: int):
+        row = clip_row(db(), clip_id)
+        if not row["export_path"] or not Path(row["export_path"]).exists():
+            raise HTTPException(404, "no export pack yet - approve the clip first")
+        return FileResponse(row["export_path"], media_type="application/zip", filename=Path(row["export_path"]).name)
+
+    @app.post("/api/clips/{clip_id}/posted")
+    def posted(clip_id: int, body: PostedBody):
+        conn = db()
+        clip_row(conn, clip_id)
+        if body.platform not in PLATFORMS:
+            raise HTTPException(400, "unknown platform")
+        if not body.url.startswith(("http://", "https://")):
+            raise HTTPException(400, "paste the full post link (https://...)")
+        dbmod.insert(conn, "posts", clip_id=clip_id, platform=body.platform, url=body.url.strip(),
+                     posted_at=time.time())
+        dbmod.update(conn, "clips", clip_id, status="posted")
+        return {"ok": True}
+
+    # ---- links + campaigns --------------------------------------------------------
+    @app.post("/api/inputs")
+    def add_input(body: InputBody):
+        parsed = parse_url(body.url)
+        if parsed.platform == "other" and parsed.kind == "unknown" and "." not in body.url:
+            raise HTTPException(400, "that does not look like a link")
+        try:
+            start, end = parse_clock(body.start), parse_clock(body.end)
+        except ValueError:
+            raise HTTPException(400, "times look like 1:02:03")
+        conn = db()
+        dbmod.insert(conn, "inputs", url=parsed.url, platform=parsed.platform, kind=parsed.kind,
+                     channel=parsed.channel, language=body.language, start=start, end=end)
+        running = read_health()["running"]
+        return {"ok": True, "kind": parsed.kind, "platform": parsed.platform, "watcher_running": running}
+
+    @app.get("/api/campaigns")
+    def campaigns():
+        return [c.as_dict() for c in briefs.all_campaigns(db())]
+
+    @app.post("/api/campaigns")
+    def add_campaign(body: CampaignBody):
+        if not body.name.strip():
+            raise HTTPException(400, "give the campaign a name")
+        campaign = briefs.Campaign(**body.model_dump())
+        campaign.allowed_platforms = [p for p in campaign.allowed_platforms if p in PLATFORMS]
+        return {"ok": True, "id": briefs.create(db(), campaign)}
+
+    @app.exception_handler(HTTPException)
+    async def http_error(request: Request, exc: HTTPException):
+        return JSONResponse({"error": exc.detail}, status_code=exc.status_code)
+
+    return app
+
+
+def serve(cfg: Config, host: str | None = None, port: int | None = None) -> None:
+    import uvicorn
+
+    host = host or cfg.get("dashboard.host", "0.0.0.0")
+    port = int(port or cfg.get("dashboard.port", 8765))
+    app = create_app(cfg)
+    token = get_token(cfg)
+    print(f"\n  Dashboard on this computer:  http://127.0.0.1:{port}/?token={token}")
+    if host == "0.0.0.0":
+        print(f"  On your phone (same Wi-Fi):  http://{lan_address()}:{port}/?token={token}\n")
+    uvicorn.run(app, host=host, port=port, log_level="warning")

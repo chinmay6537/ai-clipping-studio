@@ -15,6 +15,7 @@ paths:
   windows: data/windows        # short footage windows around detected moments
   vods: data/vods              # audio + sections downloaded from VODs
   health: data/health.json     # live status of every watched stream (for the dashboard)
+  export: out/export           # export packs (video + captions) of approved clips
   work: data/work              # temporary files for a clip being rendered
   clips: out/clips             # finished clips waiting for review
 
@@ -201,3 +202,32 @@ voice:
 qa:
   min_edit_events: 3            # punch-ins + jump cuts + cold open + hook must add up to this
   require_voice: true           # own-channel clips need a voice/commentary line (originality)
+
+# ---------------------------------------------------------------------
+# Publishing (Phase 1: export packs you post by hand; APIs come later)
+# ---------------------------------------------------------------------
+publish:
+  platforms: [youtube, tiktok, instagram, x]   # ticked by default when you approve
+  daily_cap: 3                  # posts per platform per account set per day (start 2-3, ramp slowly)
+  ai_disclosure:
+    en: "Voiceover is AI-generated."
+    hinglish: "Voiceover AI se banaya gaya hai."
+  limits:                       # caption length limits (characters)
+    youtube: 5000               # description; the title is capped at 100
+    tiktok: 2200
+    instagram: 2200
+    x: 280
+  max_hashtags:                 # optional hashtags per platform (campaign tags are extra)
+    youtube: 3
+    tiktok: 5
+    instagram: 5                # Instagram has limited posts to 5 hashtags since Dec 2025 - raise if that changes
+    x: 2
+
+# ---------------------------------------------------------------------
+# Review dashboard
+# ---------------------------------------------------------------------
+dashboard:
+  host: 0.0.0.0                 # 0.0.0.0 = reachable from your phone on the same Wi-Fi
+  port: 8765
+  # A secret token protects the dashboard on your network. If DASHBOARD_TOKEN
+  # is not set in .env, one is generated once and saved in data/dashboard_token.

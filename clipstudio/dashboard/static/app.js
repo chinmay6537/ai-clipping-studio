@@ -1,0 +1,431 @@
+// Review dashboard front end. Plain JavaScript, no build step.
+"use strict";
+
+const state = { summary: null, tab: "review", clips: [], focus: 0, polling: new Set() };
+const $ = (sel, root = document) => root.querySelector(sel);
+const esc = (s) => String(s ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const PLATFORM_NAMES = { youtube: "YouTube", tiktok: "TikTok", instagram: "Instagram", x: "X" };
+
+async function api(path, options = {}) {
+  const res = await fetch(path, { headers: { "Content-Type": "application/json" }, ...options });
+  const body = await res.json().catch(() => ({}));
+  if (!res.ok) throw new Error(body.error || `Request failed (${res.status})`);
+  return body;
+}
+const post = (path, data) => api(path, { method: "POST", body: JSON.stringify(data) });
+
+function toast(message, ms = 3200) {
+  const el = $("#toast");
+  el.textContent = message;
+  el.classList.add("show");
+  clearTimeout(toast.timer);
+  toast.timer = setTimeout(() => el.classList.remove("show"), ms);
+}
+
+// ---- header ----------------------------------------------------------------
+async function loadSummary() {
+  const s = await api("/api/summary");
+  state.summary = s;
+  const c = s.counts || {};
+  $("#count-review").textContent = (c.review || 0) + (c.rendering || 0) + (c.failed_qa || 0) || "";
+  $("#count-approved").textContent = (c.approved || 0) + (c.posted || 0) || "";
+  const capChips = s.languages.map((lang) => {
+    const n = s.approved_today[lang] || 0;
+    return `<span class="stat ${n > s.daily_cap ? "bad" : ""}">${lang === "en" ? "EN" : "Hinglish"} today ${n}/${s.daily_cap}</span>`;
+  }).join("");
+  const spend = s.spend_cap_usd ? `$${s.spend_today_usd.toFixed(2)} / $${s.spend_cap_usd.toFixed(2)}` : `$${s.spend_today_usd.toFixed(2)}`;
+  $("#stats").innerHTML = `${capChips}<span class="stat">AI today ${spend}</span>` +
+    `<span class="stat ${s.watcher_running ? "good" : "bad"}">${s.watcher_running ? `Watching ${s.streams}` : "Watcher off"}</span>`;
+}
+
+// ---- tabs --------------------------------------------------------------------
+function showTab(tab) {
+  state.tab = tab;
+  document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
+  document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
+  ({ review: loadReview, approved: loadApproved, campaigns: loadCampaigns, streams: loadStreams })[tab]();
+}
+
+// ---- review ---------------------------------------------------------------------
+function chipsFor(clip) {
+  const chips = [];
+  if (clip.virality != null) chips.push(`<span class="chip ${clip.virality >= 75 ? "good" : ""}">Virality ${Math.round(clip.virality)}</span>`);
+  chips.push(`<span class="chip">${esc(clip.duration)}s</span>`);
+  if (clip.moment_type) chips.push(`<span class="chip">${esc(clip.moment_type.replaceAll("_", " "))}</span>`);
+  if (clip.channel) chips.push(`<span class="chip">${esc(clip.platform)}/${esc(clip.channel)}</span>`);
+  chips.push(`<span class="chip">${clip.language === "en" ? "English" : "Hinglish"}</span>`);
+  if (clip.campaign) chips.push(`<span class="chip warn">Campaign: ${esc(clip.campaign.name)}</span>`);
+  chips.push(clip.qa_passed ? `<span class="chip good">QA passed</span>`
+    : `<span class="chip bad" title="${esc(clip.qa_failed.join(", "))}">QA failed: ${esc(clip.qa_failed.join(", "))}</span>`);
+  return chips.join("");
+}
+
+function reviewCard(clip, index) {
+  const s = state.summary;
+  const allowed = clip.campaign && clip.campaign.allowed_platforms.length ? clip.campaign.allowed_platforms : s.all_platforms;
+  const platforms = s.all_platforms.map((p) => {
+    const ok = allowed.includes(p);
+    const checked = ok && s.platforms.includes(p) ? "checked" : "";
+    return `<label><input type="checkbox" name="platform" value="${p}" ${checked} ${ok ? "" : "disabled"}> ${PLATFORM_NAMES[p]}</label>`;
+  }).join("");
+  const hooks = clip.hooks.map((h, i) => `
+    <label class="hook"><input type="radio" name="hook-${clip.id}" value="${i}" aria-label="Hook ${i + 1}: ${esc(h.text)}" ${i === clip.hook_index ? "checked" : ""}>
+      <span><strong>${i + 1}. ${esc(h.text)}</strong><small>Voice: “${esc(h.voice)}”</small></span></label>`).join("");
+  const rendering = clip.status === "rendering";
+  const layouts = ["blur_fill", "center_crop"].concat(clip.facecam ? ["facecam_split"] : [])
+    .map((l) => `<option value="${l}" ${l === clip.layout ? "selected" : ""}>${{ blur_fill: "Full frame + blur", center_crop: "Centre crop", facecam_split: "Facecam on top" }[l]}</option>`).join("");
+  const reasons = s.reject_reasons.map((r) => `<option>${esc(r)}</option>`).join("");
+  return `
+  <article class="card" tabindex="-1" data-id="${clip.id}" data-index="${index}">
+    <div class="videobox">
+      <video src="/api/clips/${clip.id}/video?v=${clip.version}" muted loop playsinline preload="metadata"></video>
+      ${rendering ? `<div class="overlay">Re-rendering…</div>` : ""}
+    </div>
+    <div class="body">
+      <div class="chips">${chipsFor(clip)}</div>
+      ${clip.why ? `<p class="why">${esc(clip.why)}</p>` : ""}
+      ${clip.error ? `<p class="error">${esc(clip.error)}</p>` : ""}
+      <fieldset class="hooks" ${rendering || !clip.can_fix ? "disabled" : ""}><legend>Hook</legend>${hooks}</fieldset>
+      <div><div class="label">Post to</div><div class="platforms">${platforms}</div></div>
+      <div class="actions">
+        <button class="primary" data-act="approve" ${rendering || !clip.qa_passed ? "disabled" : ""}>Approve</button>
+        <select data-role="reason" aria-label="Reject reason">${reasons}</select>
+        <button class="danger" data-act="reject" ${rendering ? "disabled" : ""}>Reject</button>
+      </div>
+      ${clip.can_fix ? `
+      <details class="fix"><summary>Quick fix</summary>
+        <div class="fixgrid">
+          <label class="toggle"><input type="checkbox" data-role="voice" ${clip.voice ? "checked" : ""}> AI voice on the hook</label>
+          <label>Cut from start (s)<input type="number" data-role="trim_start" min="0" step="0.5" value="0"></label>
+          <label>Cut from end (s)<input type="number" data-role="trim_end" min="0" step="0.5" value="0"></label>
+          <label style="grid-column:1/-1">Layout<select data-role="layout">${layouts}</select></label>
+        </div>
+        <div class="actions" style="margin-top:8px"><button class="secondary" data-act="fix" ${rendering ? "disabled" : ""}>Re-render</button></div>
+      </details>` : ""}
+    </div>
+  </article>`;
+}
+
+async function loadReview() {
+  const list = $("#review-list");
+  state.clips = await api("/api/clips?status=review");
+  if (!state.clips.length) {
+    list.innerHTML = `<p class="empty">Nothing to review. New clips appear here as the watcher finds moments.</p>`;
+    return;
+  }
+  list.innerHTML = state.clips.map(reviewCard).join("");
+  state.focus = Math.min(state.focus, state.clips.length - 1);
+  setupVideos(list);
+  state.clips.filter((c) => c.status === "rendering").forEach((c) => pollClip(c.id));
+}
+
+// Only the video in view plays (a page of autoplaying videos would melt a phone).
+let observer;
+function setupVideos(root) {
+  observer?.disconnect();
+  observer = new IntersectionObserver((entries) => entries.forEach((e) => {
+    const v = e.target;
+    if (e.isIntersecting && e.intersectionRatio > 0.6) v.play().catch(() => {});
+    else v.pause();
+  }), { threshold: [0, 0.6, 1] });
+  root.querySelectorAll("video").forEach((v) => {
+    observer.observe(v);
+    v.addEventListener("click", () => { v.muted = !v.muted; if (v.paused) v.play(); });
+  });
+}
+
+function cardOf(el) { return el.closest(".card"); }
+function clipOf(card) { return state.clips.find((c) => c.id === Number(card.dataset.id)); }
+
+async function approve(card) {
+  const platforms = [...card.querySelectorAll('input[name="platform"]:checked')].map((i) => i.value);
+  if (!platforms.length) return toast("Tick at least one platform first");
+  try {
+    const res = await post(`/api/clips/${card.dataset.id}/approve`, { platforms });
+    toast(res.warning || "Approved - export pack ready in the Approved tab", res.warning ? 6000 : 3200);
+    removeCard(card);
+  } catch (e) { toast(e.message, 6000); }
+}
+
+async function reject(card) {
+  const reason = card.querySelector('[data-role="reason"]').value;
+  try {
+    await post(`/api/clips/${card.dataset.id}/reject`, { reason });
+    toast(`Rejected: ${reason}`);
+    removeCard(card);
+  } catch (e) { toast(e.message, 6000); }
+}
+
+async function fix(card, changes) {
+  try {
+    await post(`/api/clips/${card.dataset.id}/fix`, changes);
+    toast("Re-rendering… (about 10-20 seconds)");
+    const clip = clipOf(card);
+    clip.status = "rendering";
+    clip.error = "";
+    replaceCard(clip);
+    pollClip(clip.id);
+  } catch (e) { toast(e.message, 6000); }
+}
+
+function fixChanges(card) {
+  const clip = clipOf(card);
+  const changes = {};
+  const voice = card.querySelector('[data-role="voice"]').checked;
+  if (voice !== clip.voice) changes.voice = voice;
+  const ts = parseFloat(card.querySelector('[data-role="trim_start"]').value) || 0;
+  const te = parseFloat(card.querySelector('[data-role="trim_end"]').value) || 0;
+  if (ts < 0 || te < 0) return null;
+  if (ts) changes.trim_start = ts;
+  if (te) changes.trim_end = te;
+  const layout = card.querySelector('[data-role="layout"]').value;
+  if (layout !== clip.layout) changes.layout = layout;
+  return changes;
+}
+
+function replaceCard(clip) {
+  const old = document.querySelector(`.card[data-id="${clip.id}"]`);
+  if (!old) return;
+  const index = Number(old.dataset.index);
+  old.outerHTML = reviewCard(clip, index);
+  const fresh = document.querySelector(`.card[data-id="${clip.id}"]`);
+  observer?.observe(fresh.querySelector("video"));
+  if (index === state.focus) focusCard(index, false);
+}
+
+function removeCard(card) {
+  const id = Number(card.dataset.id);
+  state.clips = state.clips.filter((c) => c.id !== id);
+  card.remove();
+  document.querySelectorAll("#review-list .card").forEach((c, i) => (c.dataset.index = i));
+  if (!state.clips.length) loadReview();
+  else focusCard(Math.min(state.focus, state.clips.length - 1));
+  loadSummary();
+}
+
+function pollClip(id) {
+  if (state.polling.has(id)) return;
+  state.polling.add(id);
+  const tick = async () => {
+    try {
+      const clip = await api(`/api/clips/${id}`);
+      if (clip.status === "rendering") return setTimeout(tick, 2000);
+      state.polling.delete(id);
+      const i = state.clips.findIndex((c) => c.id === id);
+      if (i >= 0) { state.clips[i] = clip; replaceCard(clip); }
+      toast(clip.error ? clip.error : `Clip ${id} re-rendered`, clip.error ? 6000 : 2500);
+    } catch (e) { state.polling.delete(id); }
+  };
+  setTimeout(tick, 2000);
+}
+
+function focusCard(index, scroll = true) {
+  const cards = document.querySelectorAll("#review-list .card");
+  if (!cards.length) return;
+  state.focus = Math.max(0, Math.min(index, cards.length - 1));
+  cards.forEach((c, i) => c.classList.toggle("focused", i === state.focus));
+  const card = cards[state.focus];
+  if (scroll) card.scrollIntoView({ behavior: "smooth", block: "center" });
+}
+
+$("#review-list").addEventListener("click", (e) => {
+  const card = cardOf(e.target);
+  if (!card) return;
+  state.focus = Number(card.dataset.index);
+  focusCard(state.focus, false);
+  const act = e.target.closest("[data-act]")?.dataset.act;
+  if (act === "approve") approve(card);
+  if (act === "reject") reject(card);
+  if (act === "fix") {
+    const changes = fixChanges(card);
+    if (changes === null) return toast("Cut times cannot be negative");
+    if (!Object.keys(changes).length) return toast("Change something first (voice, cut or layout)");
+    fix(card, changes);
+  }
+});
+$("#review-list").addEventListener("change", (e) => {
+  if (e.target.type === "radio" && e.target.name.startsWith("hook-")) fix(cardOf(e.target), { hook_index: Number(e.target.value) });
+});
+
+document.addEventListener("keydown", (e) => {
+  if (state.tab !== "review" || e.metaKey || e.ctrlKey || e.altKey) return;
+  if (["INPUT", "SELECT", "TEXTAREA"].includes(document.activeElement.tagName)) return;
+  const cards = document.querySelectorAll("#review-list .card");
+  const card = cards[state.focus];
+  if (!card) return;
+  const clip = clipOf(card);
+  const video = card.querySelector("video");
+  const key = e.key.toLowerCase();
+  if (key === "j") focusCard(state.focus + 1);
+  else if (key === "k") focusCard(state.focus - 1);
+  else if (key === "a") approve(card);
+  else if (key === "r") reject(card);
+  else if (key === "v" && clip.can_fix && clip.status !== "rendering") fix(card, { voice: !clip.voice });
+  else if (["1", "2", "3"].includes(key) && clip.can_fix && clip.status !== "rendering") {
+    const i = Number(key) - 1;
+    if (i < clip.hooks.length && i !== clip.hook_index) fix(card, { hook_index: i });
+  } else if (key === " ") { video.paused ? video.play() : video.pause(); }
+  else if (key === "m") video.muted = !video.muted;
+  else return;
+  e.preventDefault();
+});
+
+// ---- approved ---------------------------------------------------------------------
+function approvedCard(clip) {
+  const texts = (clip.metadata.texts) || {};
+  const boxes = Object.entries(texts).map(([p, t]) => {
+    const full = [t.title, t.text].filter(Boolean).join("\n\n");
+    return `<div class="textbox"><header><strong>${PLATFORM_NAMES[p] || p}</strong>
+      <button class="secondary" data-copy="${esc(full)}">Copy caption</button></header><pre>${esc(full)}</pre>
+      ${t.pinned_comment ? `<small class="why">Pinned comment: ${esc(t.pinned_comment)}</small>` : ""}</div>`;
+  }).join("");
+  const posted = clip.posts.map((p) => `<a href="${esc(p.url)}" target="_blank" rel="noopener" class="chip good">${PLATFORM_NAMES[p.platform]} posted</a>`).join("");
+  const options = clip.platforms.map((p) => `<option value="${p}">${PLATFORM_NAMES[p]}</option>`).join("");
+  return `
+  <article class="card" data-id="${clip.id}">
+    <div class="videobox"><video src="/api/clips/${clip.id}/video?v=${clip.version}" muted loop playsinline preload="metadata" controls></video></div>
+    <div class="body">
+      <div class="chips">${chipsFor(clip)}${posted}</div>
+      <div class="actions"><a class="button primary" href="/api/clips/${clip.id}/export">Download export pack</a></div>
+      <div class="texts">${boxes}</div>
+      <form class="actions" data-role="posted">
+        <select name="platform" aria-label="Platform">${options}</select>
+        <input name="url" placeholder="Paste the post link" aria-label="Post link" required>
+        <button class="secondary" type="submit">Mark posted</button>
+      </form>
+    </div>
+  </article>`;
+}
+
+async function loadApproved() {
+  const clips = await api("/api/clips?status=approved");
+  const list = $("#approved-list");
+  list.innerHTML = clips.length ? clips.map(approvedCard).join("") : `<p class="empty">No approved clips yet.</p>`;
+  setupVideos(list);
+}
+
+$("#approved-list").addEventListener("click", async (e) => {
+  const button = e.target.closest("[data-copy]");
+  if (!button) return;
+  try { await navigator.clipboard.writeText(button.dataset.copy); toast("Caption copied"); }
+  catch { toast("Copy failed - select the text and copy it by hand"); }
+});
+$("#approved-list").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const card = cardOf(form);
+  try {
+    await post(`/api/clips/${card.dataset.id}/posted`, { platform: form.platform.value, url: form.url.value.trim() });
+    toast("Saved");
+    loadApproved();
+  } catch (err) { toast(err.message, 6000); }
+});
+
+// ---- campaigns ----------------------------------------------------------------------
+const list = (value) => value.split(",").map((s) => s.trim()).filter(Boolean);
+
+async function loadCampaigns() {
+  $("#campaign-platforms").innerHTML = state.summary.all_platforms
+    .map((p) => `<label><input type="checkbox" name="allowed_platforms" value="${p}"> ${PLATFORM_NAMES[p]}</label>`).join("");
+  const campaigns = await api("/api/campaigns");
+  $("#campaign-list").innerHTML = campaigns.length ? campaigns.map((c) => `
+    <article class="card"><div class="body">
+      <h2>${esc(c.name)}</h2>
+      <div class="chips">
+        ${c.marketplace ? `<span class="chip">${esc(c.marketplace)}</span>` : ""}
+        ${c.rate_per_1k ? `<span class="chip good">$${c.rate_per_1k}/1k views</span>` : ""}
+        ${c.deadline ? `<span class="chip warn">until ${esc(c.deadline)}</span>` : ""}
+        ${c.min_seconds || c.max_seconds ? `<span class="chip">${c.min_seconds || 0}-${c.max_seconds || "∞"}s</span>` : ""}
+      </div>
+      <p class="why">Streamers: ${esc(c.streamers.join(", "))}</p>
+      ${c.required_tags.length ? `<p class="why">Tags: ${esc(c.required_tags.join(" "))}</p>` : ""}
+      ${c.required_text ? `<p class="why">Text: ${esc(c.required_text)}</p>` : ""}
+      <p class="why">Platforms: ${esc(c.allowed_platforms.join(", ") || "any")}</p>
+    </div></article>`).join("") : `<p class="empty">No campaigns yet.</p>`;
+}
+
+$("#campaign-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const num = (name) => parseFloat(f[name].value) || 0;
+  const checked = (name) => [...f.querySelectorAll(`input[name="${name}"]:checked`)].map((i) => i.value);
+  const body = {
+    name: f.name.value.trim(), marketplace: f.marketplace.value.trim(), rate_per_1k: num("rate_per_1k"),
+    min_payout: num("min_payout"), max_payout: num("max_payout"), budget: num("budget"),
+    streamers: list(f.streamers.value), required_tags: list(f.required_tags.value),
+    required_text: f.required_text.value.trim(), required_mentions: list(f.required_mentions.value),
+    min_seconds: num("min_seconds"), max_seconds: num("max_seconds"), deadline: f.deadline.value,
+    allowed_platforms: checked("allowed_platforms"), languages: checked("languages"),
+  };
+  const error = $("#campaign-error");
+  if (!body.name) { error.textContent = "Give the campaign a name."; return; }
+  if (!body.streamers.length) { error.textContent = "Add at least one streamer."; return; }
+  if (body.max_seconds && body.min_seconds > body.max_seconds) { error.textContent = "Min seconds is more than max seconds."; return; }
+  error.textContent = "";
+  try { await post("/api/campaigns", body); f.reset(); toast("Campaign saved"); loadCampaigns(); }
+  catch (err) { error.textContent = err.message; }
+});
+$("#campaign-form").addEventListener("input", () => ($("#campaign-error").textContent = ""));
+
+// ---- streams ------------------------------------------------------------------------------
+async function loadStreams() {
+  const h = await api("/api/health");
+  const rows = (h.streams || []).map((s) => `<tr><td>${esc(s.platform)}/${esc(s.channel)}</td><td>${esc(s.status)}</td>
+    <td>${s.language === "en" ? "EN" : "Hinglish"}</td><td>${Math.round(s.buffer_seconds / 60)} min</td>
+    <td>${s.chat_connected === null ? "—" : s.chat_per_min + "/min"}</td><td>${s.moments}</td><td>${esc(s.last_error || "")}</td></tr>`).join("");
+  const inputs = (h.inputs || []).map((i) => `<tr><td class="why">${esc(i.url)}</td><td>${esc(i.kind)}</td><td>${esc(i.status)}</td><td class="why">${esc(i.note || "")}</td></tr>`).join("");
+  $("#streams").innerHTML = `
+    <h2>Watcher ${h.running ? "running" : "not running"}</h2>
+    ${h.running ? `<p class="why">Worker: ${esc(h.worker || "idle")} · ${h.queued_jobs || 0} queued · discovery ${h.discovery ? "on" : "off"}${h.disk_ok === false ? " · <strong>disk almost full</strong>" : ""}</p>`
+      : `<p class="why">Start it with <code>python -m clipstudio run</code> (or <code>watch</code>). Links you add wait until it runs.</p>`}
+    <div class="tablewrap"><table><thead><tr><th>Stream</th><th>Status</th><th>Set</th><th>Buffer</th><th>Chat</th><th>Moments</th><th>Problem</th></tr></thead>
+    <tbody>${rows || `<tr><td colspan="7" class="why">No streams being watched.</td></tr>`}</tbody></table></div>
+    <h2 style="margin-top:16px">Recent links</h2>
+    <div class="tablewrap"><table><thead><tr><th>Link</th><th>Kind</th><th>Status</th><th>Note</th></tr></thead>
+    <tbody>${inputs || `<tr><td colspan="4" class="why">None yet.</td></tr>`}</tbody></table></div>`;
+}
+
+$("#input-form").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const f = e.target;
+  const error = $("#input-error");
+  const clock = /^(\d+:){0,2}\d+(\.\d+)?$/;
+  for (const name of ["start", "end"]) {
+    if (f[name].value && !clock.test(f[name].value.trim())) { error.textContent = `${name === "start" ? "Start" : "End"} time should look like 1:02:03.`; return; }
+  }
+  error.textContent = "";
+  try {
+    const res = await post("/api/inputs", { url: f.url.value.trim(), language: f.language.value,
+      start: f.start.value.trim() || null, end: f.end.value.trim() || null });
+    toast(res.watcher_running ? `Added ${res.platform} ${res.kind} link` : "Added - it starts when the watcher runs", 4000);
+    f.reset();
+    loadStreams();
+  } catch (err) { error.textContent = err.message; }
+});
+$("#input-form").addEventListener("input", () => ($("#input-error").textContent = ""));
+
+// ---- start -----------------------------------------------------------------------------------
+document.querySelector(".tabs").addEventListener("click", (e) => {
+  const b = e.target.closest("button[data-tab]");
+  if (b) showTab(b.dataset.tab);
+});
+
+(async function start() {
+  try {
+    await loadSummary();
+    showTab("review");
+  } catch (e) { document.querySelector("main").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
+  // Refresh counters, and pick up new clips while you are on the review tab.
+  setInterval(async () => {
+    if (document.hidden) return;
+    await loadSummary().catch(() => {});
+    if (state.tab === "streams") loadStreams().catch(() => {});
+    if (state.tab === "review") {
+      const fresh = await api("/api/clips?status=review").catch(() => null);
+      if (fresh && fresh.some((c) => !state.clips.find((o) => o.id === c.id))) {
+        const added = fresh.length - state.clips.length;
+        if (!state.polling.size) { await loadReview(); if (added > 0) toast(`${added} new clip${added > 1 ? "s" : ""}`); }
+      }
+    }
+  }, 8000);
+})();

@@ -34,3 +34,8 @@ banned_topics:
   - real-world slurs
   - doxxing or personal information on screen
   - sexual content
+
+# Hashtags the writer may use (it picks the best few per platform).
+hashtags:
+  en: [GTA6, GTA, GrandTheftAuto6, GTAVI, gaming, gamingclips]
+  hinglish: [GTA6, GTA6India, GTA, IndianGamer, gamingclips, GTAVI]

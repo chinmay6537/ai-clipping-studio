@@ -1,0 +1,87 @@
+# Setup guide (macOS)
+
+About 20 minutes. You need a Mac with Apple Silicon (M1 or newer) and Homebrew.
+
+## 1. Install the tools
+
+```bash
+brew install ffmpeg yt-dlp python@3.13
+cd ~/ai-clipping-studio
+python3.13 -m venv .venv
+.venv/bin/pip install -r requirements.txt
+cp .env.example .env
+```
+
+Check it works (builds a test video, needs no keys or internet):
+
+```bash
+.venv/bin/python -m pytest -q
+```
+
+## 2. Claude API key (needed for smart clip choice, hooks and captions)
+
+1. Go to **console.anthropic.com** and sign in.
+2. **Billing**: add a small amount of credit (USD 5 lasts a long time at this budget).
+3. **API keys** -> **Create key** -> name it `clipping-studio` -> copy it.
+4. Open `.env` and paste it after `ANTHROPIC_API_KEY=`.
+
+Spending is capped by `llm.daily_cap_usd` in `config.yaml` (default USD 0.50/day). When the cap is hit,
+the expensive model is swapped for the cheap one for the rest of the day; clips still get made. The
+dashboard header shows today's spend.
+
+Without a key everything still runs on simple offline rules, but those cannot judge whether a moment
+is actually good.
+
+## 3. Twitch app (needed for auto-discovery and viewer clips)
+
+Watching a stream link you paste and reading its chat work **without** this.
+
+1. Twitch requires two-factor authentication before you can register an app: turn it on under
+   **Settings -> Security and Privacy** on twitch.tv.
+2. Go to **dev.twitch.tv/console** -> **Register Your Application**.
+3. Name: anything unique (e.g. `yourname-clip-studio`). OAuth Redirect URL: `http://localhost`.
+   Category: **Application Integration**. Client type: **Confidential**. Create.
+4. Click **Manage** on the new app. Copy the **Client ID**, then click **New Secret** and copy it.
+5. Paste both into `.env` (`TWITCH_CLIENT_ID=`, `TWITCH_CLIENT_SECRET=`).
+
+The app only reads public data (live streams, clips). It never posts or logs in as you.
+
+## 4. Optional: Groq (cloud Whisper)
+
+Not needed on a Mac: speech is transcribed locally for free. Only if you later run on a Linux server:
+create a key at **console.groq.com**, put it in `GROQ_API_KEY=`, and set `transcribe.provider: groq`.
+
+## 5. First run
+
+```bash
+.venv/bin/python -m clipstudio run
+```
+
+It prints two links: one for this computer and one for your phone (same Wi-Fi). Open the phone link
+once; it remembers you for 30 days. The token in the link is what keeps other people on your Wi-Fi out,
+so don't share it.
+
+- The first clip downloads the Whisper model (~1.6 GB) - the first transcription takes a few minutes.
+- Before GTA 6 launches (Nov 19), set `twitch_category: "Grand Theft Auto V"` in `profiles/gta6.yaml`
+  to test discovery on live GTA V streams. Switch back on launch day.
+- Add a stream by hand: **Streams** tab -> paste the link. VODs work the same way (add a time range to
+  keep downloads small).
+
+## 6. Things to know
+
+| | |
+|---|---|
+| Disk | Each watched stream keeps ~10 minutes of video (~250 MB). Each detected moment keeps a ~20 MB window file in `data/windows/` - delete old ones by hand for now. The watcher stops adding streams below 3 GB free. |
+| Laptop sleep | Recording stops if the Mac sleeps. Keep it plugged in and run `caffeinate -i` in another terminal while watching. |
+| Where things are | Clips: `out/clips/`. Export packs: `out/export/<date>/`. Database: `data/studio.db`. Stream status: `data/health.json`. |
+| Logs | Everything prints in the terminal running `run`. A stream's recorder errors are in `data/buffers/<stream>/s000/recorder.log`. |
+
+## Troubleshooting
+
+- **"Locked" in the browser** - open the exact link printed in the terminal (it has `?token=`).
+- **Phone can't open the dashboard** - both devices must be on the same Wi-Fi; allow incoming connections
+  for Python if macOS asks; some guest/office networks block device-to-device traffic.
+- **A stream shows "ended" immediately** - the streamer is offline, or the link is wrong.
+- **Chat shows "—"** - Kick and YouTube chat are not read yet (audio-only detection for those).
+- **No clips for a long time** - quiet streams produce no moments, which is correct. To check the
+  pipeline works, lower `detect.threshold` in `config.yaml` temporarily.

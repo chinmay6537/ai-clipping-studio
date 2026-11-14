@@ -96,14 +96,46 @@ CREATE TABLE IF NOT EXISTS llm_usage (  -- one row per AI call, for the cost log
 """
 
 
+# Columns added after the first release. connect() adds any that are missing,
+# so an existing data/studio.db keeps working after an upgrade.
+MIGRATIONS = [
+    ("clips", "campaign_id", "INTEGER"),
+    ("clips", "metadata", "TEXT"),           # JSON from the writer: title, caption, hashtags, question
+    ("clips", "platforms", "TEXT"),          # JSON list chosen on approval
+    ("clips", "approved_at", "REAL"),
+    ("clips", "export_path", "TEXT"),        # zip of the export pack
+    ("clips", "version", "INTEGER DEFAULT 1"),  # bumps on every quick-fix re-render
+    ("hooks_used", "clip_id", "INTEGER"),
+    ("posts", "platform", "TEXT"),
+    ("posts", "created_at", "REAL"),
+]
+
+
 def connect(path: str | Path) -> sqlite3.Connection:
-    """Opens (and creates if needed) the database."""
+    """Opens (and creates if needed) the database.
+
+    WAL mode + a busy timeout let the watcher and the dashboard (separate
+    processes) read and write the same file at the same time."""
     path = Path(path)
     path.parent.mkdir(parents=True, exist_ok=True)
-    conn = sqlite3.connect(path)
+    conn = sqlite3.connect(path, timeout=10, check_same_thread=False)
     conn.row_factory = sqlite3.Row      # rows behave like dicts
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=10000")
     conn.executescript(SCHEMA)
+    for table, column, kind in MIGRATIONS:
+        existing = {row["name"] for row in conn.execute(f"PRAGMA table_info({table})")}
+        if column not in existing:
+            conn.execute(f"ALTER TABLE {table} ADD COLUMN {column} {kind}")
+    conn.commit()
     return conn
+
+
+def loads(value, default=None):
+    """Reads a JSON column (None-safe)."""
+    if value in (None, ""):
+        return default
+    return json.loads(value)
 
 
 def insert(conn: sqlite3.Connection, table: str, **values) -> int:

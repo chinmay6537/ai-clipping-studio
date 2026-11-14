@@ -8,5 +8,7 @@ streamlink
 python-dotenv
 pytest
 edge-tts
+fastapi
+uvicorn
 # Local Whisper on Apple Silicon (skip on Linux; use transcribe.provider: groq there)
 mlx-whisper; sys_platform == "darwin"

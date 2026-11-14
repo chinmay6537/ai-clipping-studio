@@ -23,10 +23,12 @@ from .detect import audio_spike, chat_spike, scorer, select
 from .edit import punch_in, voiceover
 from .edit.layout import choose_layout, facecam_for_channel
 from .edit.render import render_clip
+from .campaigns import briefs
 from .hooks import engine as hook_engine
 from .qa.originality import check_originality
 from .qa.technical import check_clip
 from .story.cut import build_cut
+from .writer.metadata import write_metadata
 
 
 @dataclass
@@ -154,13 +156,52 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
     return results
 
 
+def plan_punches(cfg: Config, plan: ClipPlan) -> list[float]:
+    """Punch-ins on the loudest moments of the finished cut (always one on the payoff)."""
+    if not cfg.get("edit.punch_in.enabled", True):
+        return []
+    envelope = []
+    for seg in plan.segments:
+        a, b = max(0.0, seg.start - plan.source_offset), seg.end - plan.source_offset
+        if b - a > 0.05:
+            envelope += audio_spike.loudness_series(plan.source, 0.2, a, b)
+    return punch_in.emphasis_times(envelope, 0.2, plan.peak_clip_time,
+                                   float(cfg.get("edit.punch_in.min_gap_seconds", 4.0)),
+                                   float(cfg.get("edit.punch_in.prominence", 0.6)))
+
+
+def plan_to_json(plan: ClipPlan, **extra) -> dict:
+    """Everything needed to re-render the clip later (quick fixes in the dashboard)."""
+    return dict(asdict(plan), **extra)
+
+
+def run_qa(cfg: Config, plan: ClipPlan, out_path: Path, raw_window: tuple[float, float], had_speech: bool,
+           campaign=None) -> dict:
+    """The QA gate: the file itself, the originality checklist, and the campaign's length rules."""
+    technical = check_clip(out_path, cfg, cold_open=plan.cold_open)
+    originality = check_originality(plan, cfg, raw_window, had_speech=had_speech)
+    campaign_problems = briefs.problems(campaign, plan.duration - (float(cfg.get("story.cold_open_seconds", 1.0))
+                                                                   if plan.cold_open else 0.0), [], {})
+    return {"passed": technical["passed"] and originality["passed"] and not campaign_problems,
+            "technical": technical, "originality": originality, "campaign": campaign_problems}
+
+
+def failed_checks(qa: dict) -> list[str]:
+    names = [name for part in ("technical", "originality") for name, c in qa[part]["checks"].items() if not c["ok"]]
+    return names + qa.get("campaign", [])
+
+
 def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], chat: list[ChatMessage],
               default_video: str) -> dict:
     """Story cut -> hook -> voice -> edit plan -> render -> QA for one moment."""
-    cfg, conn, provider = ctx.cfg, ctx.conn, ctx.provider
+    conn, provider = ctx.conn, ctx.provider
     video = cand.video or default_video
-    clips_dir = cfg.path("paths.clips", "out/clips")
-    work_root = cfg.path("paths.work", "data/work")
+    clips_dir = ctx.cfg.path("paths.clips", "out/clips")
+    work_root = ctx.cfg.path("paths.work", "data/work")
+
+    # A campaign streamer's clip follows that campaign's brief (length rules win).
+    campaign = briefs.find_for(conn, src.channel, src.language)
+    cfg = ctx.cfg.with_overrides(briefs.length_overrides(campaign))
 
     raw_window = (cand.start, cand.end)
     cut = build_cut(cand.start, cand.end, cand.peak, words, cfg)
@@ -170,7 +211,7 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
                     moment_type=cand.moment_type, title=cand.signals.get("title", ""),
                     language=src.language, layout=choose_layout(cfg, facecam), facecam=facecam)
     clip_id = dbmod.insert(conn, "clips", moment_id=cand.db_id, duration=plan.duration, title=plan.title,
-                           language=src.language, status="rendering")
+                           language=src.language, status="rendering", campaign_id=campaign.id if campaign else None)
     work_dir = work_root / f"clip_{clip_id:05d}"
 
     # Hook: 3 grounded options, best one used; all 3 stored for the review screen.
@@ -182,47 +223,34 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     if hooks:
         best = hooks[0]
         plan.hook_text = best.text
-        hook_engine.remember(conn, src.language, best)
+        hook_engine.remember(conn, src.language, best, clip_id)
         spoken = voiceover.synthesize(best.voice, src.language, cfg, work_dir)
         if spoken:
             plan.voice_path, plan.voice_seconds = str(spoken[0]), spoken[1]
         plan.hook_seconds = min(float(cfg.get("hooks.max_seconds", 4.5)),
                                 max(float(cfg.get("hooks.min_seconds", 2.5)), plan.voice_seconds + 0.5))
+    metadata = write_metadata(facts, plan.hook_text, src.language, ctx.profile, provider, cfg)
 
-    # Punch-ins on the loudest moments of the finished cut (always one on the payoff).
-    if cfg.get("edit.punch_in.enabled", True):
-        envelope = []
-        for seg in plan.segments:
-            envelope += audio_spike.loudness_series(video, 0.2, seg.start - cand.offset, seg.end - cand.offset)
-        plan.punch_times = punch_in.emphasis_times(
-            envelope, 0.2, plan.peak_clip_time,
-            float(cfg.get("edit.punch_in.min_gap_seconds", 4.0)),
-            float(cfg.get("edit.punch_in.prominence", 0.6)))
-
+    plan.punch_times = plan_punches(cfg, plan)
     out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
     render_clip(plan, out_path, cfg, work_dir)
-
-    # QA gate: the file itself, then the originality checklist.
-    technical = check_clip(out_path, cfg, cold_open=plan.cold_open)
-    originality = check_originality(plan, cfg, raw_window, had_speech=bool(words))
-    qa = {"passed": technical["passed"] and originality["passed"],
-          "technical": technical, "originality": originality}
+    qa = run_qa(cfg, plan, out_path, raw_window, bool(words), campaign)
     status = "review" if qa["passed"] else "failed_qa"
     dbmod.update(conn, "clips", clip_id, path=str(out_path), qa=qa, status=status, hook=plan.hook_text,
-                 hooks=hook_engine.hooks_as_dicts(hooks),
-                 plan={"segments": [asdict(s) for s in plan.segments], "cold_open": plan.cold_open,
-                       "layout": plan.layout, "facecam": plan.facecam, "punch_times": plan.punch_times,
-                       "voice": plan.voice_path is not None, "hook_seconds": plan.hook_seconds,
-                       "source": video, "source_offset": cand.offset})
-    failed = [name for part in (technical, originality) for name, c in part["checks"].items() if not c["ok"]]
+                 hooks=hook_engine.hooks_as_dicts(hooks), metadata=metadata, duration=plan.duration,
+                 plan=plan_to_json(plan, peak_source=cand.peak, raw_window=list(raw_window),
+                                   source_words=[asdict(w) for w in words], hook_index=0))
+    failed = failed_checks(qa)
     ctx.log(f"clip {clip_id}: {plan.duration:.1f}s, virality {cand.virality:.0f}, type {cand.moment_type}, "
-            f"layout {plan.layout}, hook \"{plan.hook_text}\", {len(plan.punch_times)} punch-in(s), "
+            f"layout {plan.layout}, hook \"{plan.hook_text}\", {len(plan.punch_times)} punch-in(s)"
+            f"{', campaign ' + campaign.name if campaign else ''}, "
             f"QA {'passed' if qa['passed'] else 'FAILED: ' + ', '.join(failed)} -> {out_path}")
     return {"clip_id": clip_id, "path": str(out_path), "duration": plan.duration,
             "virality": cand.virality, "moment_type": cand.moment_type, "hook": plan.hook_text,
-            "hooks": hook_engine.hooks_as_dicts(hooks), "layout": plan.layout,
+            "hooks": hook_engine.hooks_as_dicts(hooks), "layout": plan.layout, "metadata": metadata,
             "punch_times": plan.punch_times, "voice": plan.voice_path is not None,
-            "qa": qa, "status": status, "peak_clip_time": plan.peak_clip_time}
+            "qa": qa, "status": status, "peak_clip_time": plan.peak_clip_time,
+            "campaign": campaign.name if campaign else None}
 
 
 def process_video(video: str | Path, cfg: Config, chat_log: str | Path | None = None,

@@ -3,15 +3,18 @@
 Watches game streams, finds the moments people will watch to the end, edits them
 into 9:16 clips, and queues them for your approval. GTA 6 is the first game profile.
 
-**Status: Phase 1, day 3 of 4.** Working end to end:
-- **Live:** records several Twitch / Kick / YouTube Live streams at once (rolling buffer), reads
-  Twitch chat anonymously, detects moments, and clips them in the background.
-- **VODs:** any link yt-dlp understands, processed audio-first (only ~45 s of video per shortlisted moment).
-- **Files:** video on disk + optional chat log.
+**Status: Phase 1 complete (MVP).**
+- **Live:** records several Twitch / Kick / YouTube Live streams at once, reads Twitch chat
+  anonymously, detects moments and clips them in the background.
+- **VODs:** any link yt-dlp understands, processed audio-first.
+- **Review dashboard** (laptop + phone): watch once, approve / reject, swap hooks, quick fixes,
+  export packs with ready-to-paste captions per platform, campaign briefs, stream health.
 
 Every source goes through the same stages: detect -> AI select -> story cut -> hook + AI voice ->
-captions, layout, punch-ins -> 9:16 render -> QA (technical + originality checklist).
-Still to come this phase: review dashboard and export packs (day 4).
+captions, layout, punch-ins -> 9:16 render -> QA (technical, originality, campaign rules) -> review.
+
+Guides: [docs/SETUP.md](docs/SETUP.md) (keys, first run, phone access) and
+[docs/PLAYBOOK.md](docs/PLAYBOOK.md) (launch-week routine, posting rules).
 
 ## Setup (macOS)
 
@@ -33,8 +36,13 @@ so everything runs, but clip choice is much less smart.
 # Run all tests (synthetic sample video and a fake chat server; no keys, streams or internet needed)
 .venv/bin/python -m pytest -q
 
-# Watch live streams. With Twitch keys in .env it also finds GTA streams by itself.
+# Normal use: watcher + review dashboard (prints a link for the laptop and one for your phone)
+.venv/bin/python -m clipstudio run
+
+# Or separately: the watcher alone (with Twitch keys in .env it also finds GTA streams by itself)...
 .venv/bin/python -m clipstudio watch --url https://www.twitch.tv/somestreamer
+# ...and the dashboard alone
+.venv/bin/python -m clipstudio dashboard
 
 # While `watch` runs, paste more links from a second terminal (live or VOD):
 .venv/bin/python -m clipstudio add https://kick.com/someone --language hinglish
@@ -69,6 +77,11 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/hooks/` | Picks 3 archetypes per clip, AI fills them from clip facts, rotation memory |
 | `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, voiceover, the ffmpeg render |
 | `clipstudio/qa/` | Technical checks on the file + the originality checklist |
+| `clipstudio/writer/` | Title, caption, hashtags, pinned question; final text per platform |
+| `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
+| `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) |
+| `clipstudio/dashboard/` | Review dashboard (FastAPI + one plain HTML/JS page) |
+| `docs/` | Setup guide and launch-week playbook |
 | `tests/` | Unit tests + offline end-to-end test |
 | `tools/make_txt_copies.py` | Writes a `.txt` copy of every code file into `txt_copies/` |
 

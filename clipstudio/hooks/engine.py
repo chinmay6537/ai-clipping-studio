@@ -163,10 +163,21 @@ def write_hooks(templates: list[dict], clip_facts: dict, provider, cfg: Config,
     return sorted(hooks, key=lambda h: h.score, reverse=True)
 
 
-def remember(conn: sqlite3.Connection | None, account_key: str, hook: Hook) -> None:
-    """Records the chosen hook so it is not reused on this account too soon."""
-    if conn is not None:
-        dbmod.insert(conn, "hooks_used", account_key=account_key, template_id=hook.template_id, wording=hook.text)
+def remember(conn: sqlite3.Connection | None, account_key: str, hook: Hook, clip_id: int | None = None) -> None:
+    """Records the hook shown on a clip so it is not reused on this account too
+    soon. Swapping the hook replaces the record; rejecting the clip frees it."""
+    if conn is None:
+        return
+    if clip_id is not None:
+        conn.execute("DELETE FROM hooks_used WHERE clip_id = ?", (clip_id,))
+    dbmod.insert(conn, "hooks_used", account_key=account_key, template_id=hook.template_id, wording=hook.text,
+                 clip_id=clip_id)
+
+
+def forget(conn: sqlite3.Connection, clip_id: int) -> None:
+    """A rejected clip never reached an audience, so its hook is free again."""
+    conn.execute("DELETE FROM hooks_used WHERE clip_id = ?", (clip_id,))
+    conn.commit()
 
 
 def hooks_for_clip(clip_facts: dict, moment_type: str, lang: str, provider, cfg: Config,

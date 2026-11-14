@@ -1,0 +1,83 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#111214">
+<title>Clip Review</title>
+<link rel="stylesheet" href="/static/style.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand">Clip review</div>
+  <div class="stats" id="stats"></div>
+</header>
+
+<nav class="tabs" role="tablist">
+  <button role="tab" data-tab="review" aria-selected="true">Review <span class="count" id="count-review"></span></button>
+  <button role="tab" data-tab="approved" aria-selected="false">Approved <span class="count" id="count-approved"></span></button>
+  <button role="tab" data-tab="campaigns" aria-selected="false">Campaigns</button>
+  <button role="tab" data-tab="streams" aria-selected="false">Streams</button>
+</nav>
+
+<main>
+  <section id="tab-review" class="tab">
+    <p class="hint desktop-only">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/previous &middot; <kbd>A</kbd> approve &middot;
+      <kbd>R</kbd> reject &middot; <kbd>1</kbd>-<kbd>3</kbd> hook &middot; <kbd>V</kbd> voice on/off &middot;
+      <kbd>Space</kbd> play/pause &middot; <kbd>M</kbd> sound</p>
+    <div id="review-list" class="cards"></div>
+  </section>
+
+  <section id="tab-approved" class="tab" hidden>
+    <div id="approved-list" class="cards"></div>
+  </section>
+
+  <section id="tab-campaigns" class="tab" hidden>
+    <form id="campaign-form" class="panel">
+      <h2>Add a campaign</h2>
+      <div class="grid">
+        <label>Name<input name="name" required placeholder="GTA 6 launch - streamer X"></label>
+        <label>Marketplace<input name="marketplace" placeholder="Whop, Vyro, Clipping.net"></label>
+        <label>USD per 1,000 views<input name="rate_per_1k" type="number" step="0.01" min="0"></label>
+        <label>Min payout per clip<input name="min_payout" type="number" step="0.01" min="0"></label>
+        <label>Max payout per clip<input name="max_payout" type="number" step="0.01" min="0"></label>
+        <label>Budget<input name="budget" type="number" step="1" min="0"></label>
+        <label class="wide">Streamers (comma separated)<input name="streamers" required placeholder="streamer1, streamer2"></label>
+        <label class="wide">Required hashtags<input name="required_tags" placeholder="#GTA6, #ad"></label>
+        <label class="wide">Required text<input name="required_text" placeholder="Sponsored by ..."></label>
+        <label class="wide">Required mentions<input name="required_mentions" placeholder="@brand"></label>
+        <label>Min seconds<input name="min_seconds" type="number" min="0"></label>
+        <label>Max seconds<input name="max_seconds" type="number" min="0"></label>
+        <label>Deadline<input name="deadline" type="date"></label>
+      </div>
+      <fieldset class="checks"><legend>Allowed platforms (none ticked = all)</legend><div id="campaign-platforms"></div></fieldset>
+      <fieldset class="checks"><legend>Languages (none ticked = all)</legend>
+        <label><input type="checkbox" name="languages" value="en"> English</label>
+        <label><input type="checkbox" name="languages" value="hinglish"> Hinglish</label>
+      </fieldset>
+      <p class="form-error" id="campaign-error" role="alert"></p>
+      <button class="primary" type="submit">Save campaign</button>
+    </form>
+    <div id="campaign-list" class="cards"></div>
+  </section>
+
+  <section id="tab-streams" class="tab" hidden>
+    <form id="input-form" class="panel">
+      <h2>Add a stream or VOD link</h2>
+      <div class="grid">
+        <label class="wide">Link<input name="url" required placeholder="https://www.twitch.tv/... or a VOD link"></label>
+        <label>Account set<select name="language"><option value="en">English</option><option value="hinglish">Hinglish</option></select></label>
+        <label>VOD start (optional)<input name="start" placeholder="1:00:00"></label>
+        <label>VOD end (optional)<input name="end" placeholder="1:45:00"></label>
+      </div>
+      <p class="form-error" id="input-error" role="alert"></p>
+      <button class="primary" type="submit">Add</button>
+    </form>
+    <div id="streams" class="panel"></div>
+  </section>
+</main>
+
+<div id="toast" role="status" aria-live="polite"></div>
+<script src="/static/app.js"></script>
+</body>
+</html>

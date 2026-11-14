@@ -1,5 +1,7 @@
 """Command line entry point.
 
+  python -m clipstudio run                         watcher + review dashboard (normal use)
+  python -m clipstudio dashboard                   review dashboard only
   python -m clipstudio watch                       live: discovery (needs Twitch keys) + pasted links
   python -m clipstudio watch --url twitch.tv/name  live: start with this stream
   python -m clipstudio add <url>                   queue a link for the running watcher (live or VOD)
@@ -36,6 +38,16 @@ def main() -> None:
     vod.add_argument("--start", help="start at this time (1:02:03)")
     vod.add_argument("--end", help="stop at this time")
     vod.add_argument("--channel", default="", help="streamer handle for the credit (detected if omitted)")
+
+    dash = sub.add_parser("dashboard", help="open the review dashboard (laptop + phone on the same Wi-Fi)")
+    dash.add_argument("--host", help="0.0.0.0 = reachable from your phone; 127.0.0.1 = this computer only")
+    dash.add_argument("--port", type=int)
+
+    run = sub.add_parser("run", help="watcher + dashboard together (the normal way to use the studio)")
+    run.add_argument("--url", action="append", default=[], help="stream link to watch (repeatable)")
+    run.add_argument("--language", default="en", choices=["en", "hinglish"])
+    run.add_argument("--no-discover", action="store_true")
+    run.add_argument("--port", type=int)
 
     off = sub.add_parser("offline", help="make clips from a video file on disk")
     off.add_argument("--video", required=True, help="path to the video file")
@@ -82,6 +94,31 @@ def main() -> None:
         clips = process_vod(ctx, parse_url(args.url), args.language, parse_clock(args.start),
                             parse_clock(args.end), channel=args.channel)
         print(f"done: {len(clips)} clip(s) ready for review")
+
+    elif args.command == "dashboard":
+        from .dashboard.app import serve
+
+        serve(cfg, args.host, args.port)
+
+    elif args.command == "run":
+        import threading
+
+        from .dashboard.app import serve
+        from .inputs.urls import parse_url
+        from .watch.manager import LiveManager
+
+        manager = LiveManager(cfg, discovery=False if args.no_discover else None)
+        for url in args.url:
+            parsed = parse_url(url)
+            if parsed.kind == "live" and parsed.channel:
+                print(manager.add_live(parsed, args.language, "manual"))
+            else:
+                print(f"not a live stream link (add VODs from the dashboard): {url}")
+        threading.Thread(target=manager.run, daemon=True, name="watcher").start()
+        try:
+            serve(cfg, None, args.port)            # blocks until Ctrl+C
+        finally:
+            manager.shutdown()
 
     elif args.command == "offline":
         from .pipeline import process_video
