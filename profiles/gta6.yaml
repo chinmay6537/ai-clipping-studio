@@ -1,0 +1,36 @@
+# Game profile: GTA 6. Adding a new game = copy this file and edit it.
+name: GTA 6
+twitch_category: "Grand Theft Auto VI"   # use "Grand Theft Auto V" for live tests before Nov 19
+kick_category: "Grand Theft Auto VI"
+youtube_keywords: ["GTA 6", "GTA VI", "Grand Theft Auto 6"]
+languages: [en, hi]
+
+# Words / emotes that signal a moment, grouped by mood.
+# Matched as WHOLE words, case-insensitive ("lol" matches, "lollipop" does not).
+hype_words:
+  funny: [lol, lmao, lmfao, kekw, omegalul, lul, icant, haha, rofl]
+  shock: [wtf, omg, "no way", noway, holy, pog, pogchamp, poggers, monkas, yooo]
+  hype:  [w, dub, lets go, letsgo, gg, insane, crazy, goated, clutch, fire]
+  rage:  [l, rip, f, scam, rigged, trash, bruh, nooo, sadge]
+
+# Phrases that mean "someone should clip this".
+clip_calls: ["clip it", "clip that", "clip this", "clipped", "someone clip"]
+
+# Moment types the AI can label a clip with for this game.
+moment_types:
+  - police_chase
+  - heist_fail
+  - heist_win
+  - glitch_or_bug
+  - npc_chaos
+  - stunt
+  - crash_or_explosion
+  - funny_reaction
+  - rage
+  - discovery_or_easter_egg
+
+# Topics a clip must never be about (the QA gate drops these).
+banned_topics:
+  - real-world slurs
+  - doxxing or personal information on screen
+  - sexual content

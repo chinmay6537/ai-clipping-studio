@@ -1,0 +1,169 @@
+# =====================================================================
+# AI Clipping Studio - main configuration
+# Secrets (API keys) do NOT go here; they go in .env (see .env.example).
+# Every path is relative to the project folder unless it starts with "/".
+# =====================================================================
+
+# Which game profile to use (file name inside profiles/, without .yaml).
+# GTA 6 is not live until Nov 19, 2026 - for live tests before launch,
+# point twitch_category in profiles/gta6.yaml at "Grand Theft Auto V".
+profile: gta6
+
+paths:
+  database: data/studio.db     # SQLite file (created automatically)
+  buffers: data/buffers        # rolling stream recordings (Phase 1, day 3)
+  work: data/work              # temporary files for a clip being rendered
+  clips: out/clips             # finished clips waiting for review
+
+# ---------------------------------------------------------------------
+# AI providers
+# ---------------------------------------------------------------------
+llm:
+  # "claude" = real API calls (needs ANTHROPIC_API_KEY in .env)
+  # "fake"   = offline heuristics, costs nothing, used by the tests
+  # "auto"   = claude if a key is present, otherwise fake
+  provider: auto
+  cheap_model: claude-haiku-5-5      # scores every candidate window
+  strong_model: claude-sonnet-5-5    # final verdict with frames, shortlist only
+  effort: low                        # low | medium | high (higher = more tokens)
+  max_tokens: 8000                   # ceiling per reply (you pay only for what is used)
+  refusal_fallback: true             # let the API retry on a fallback model if Sonnet declines
+  # Hard daily spend cap in USD. When reached, the strong pass falls back
+  # to the cheap model for the rest of the day (clips still get made).
+  daily_cap_usd: 0.50
+  # USD per million tokens, used only for the cost log. Update if prices change.
+  prices:
+    claude-haiku-5-5:  {input: 0.10, output: 0.50, cache_read: 0.01}
+    claude-sonnet-5-5: {input: 2.00, output: 10.00, cache_read: 0.10}
+
+transcribe:
+  # "mlx"  = local Whisper on Apple Silicon (free)
+  # "groq" = Groq cloud Whisper (needs GROQ_API_KEY, about $0.04 per audio hour)
+  # "file" = read words from a JSON file (tests / offline runs)
+  provider: mlx
+  mlx_model: mlx-community/whisper-large-v3-turbo
+  groq_model: whisper-large-v3-turbo
+
+# ---------------------------------------------------------------------
+# Moment detection
+# ---------------------------------------------------------------------
+detect:
+  bucket_seconds: 5          # chat and audio are measured in buckets this long
+  baseline_seconds: 120      # how far back the "normal" level is measured
+  min_baseline_buckets: 4    # need this many buckets of history before scoring
+  chat:
+    weight: 1.0
+    min_std: 1.0             # floor on the baseline spread (stops tiny chats over-triggering)
+    hype_bonus: 0.5          # extra score per hype word per unique chatter (capped)
+    clip_call_bonus: 1.5     # extra score when people type "clip it" / "clip that"
+  audio:
+    weight: 0.7
+    min_std_db: 2.0
+  viewer_clips:
+    weight: 1.2              # bursts of viewer-made Twitch clips (day 3)
+  threshold: 3.0             # combined score a bucket needs to become a candidate
+  pre_roll_seconds: 25       # chat reacts late, so the clip starts this long before the peak
+  post_roll_seconds: 8       # reaction time kept after the peak
+  cooldown_seconds: 45       # minimum gap between two candidates on one stream
+  shortlist_size: 3          # how many candidates per run go to the strong model
+  min_cheap_score: 45        # cheap-pass score (0-100) needed to reach the shortlist
+  min_virality: 60           # strong-pass score needed to become a clip
+  frames_per_candidate: 6    # frames sent to the strong model
+  frame_width: 512           # frames are shrunk to this width (smaller = cheaper)
+
+# ---------------------------------------------------------------------
+# Story cut (retention structure)
+# ---------------------------------------------------------------------
+story:
+  min_seconds: 15
+  max_seconds: 45
+  max_silence_seconds: 0.6      # silences longer than this are jump-cut out...
+  silence_keep_seconds: 0.15    # ...leaving this much breathing room on each side
+  tension_guard_seconds: 3.0    # ...except silence this close before the peak (builds tension)
+  reaction_tail_seconds: 6.0    # the clip ends at most this long after the peak - no tail
+  payoff_latest_fraction: 0.7   # the peak should land before this fraction of the runtime
+  cold_open: true               # flash the peak for a moment first, then "rewind" to the setup
+  cold_open_seconds: 1.0
+
+# ---------------------------------------------------------------------
+# Editing / rendering
+# ---------------------------------------------------------------------
+edit:
+  width: 1080
+  height: 1920
+  fps: 30
+  # auto = facecam on top + gameplay below when the channel has a facecam,
+  #        otherwise the whole frame over a blurred copy of itself.
+  layout: auto                  # auto | blur_fill | center_crop | facecam_split
+  # "auto" picks Apple hardware encoding on a Mac and libx264 elsewhere.
+  encoder: auto                 # auto | h264_videotoolbox | libx264
+  video_bitrate: 8M
+  loudness_lufs: -14
+  # Pixels kept clear of platform UI on a 1080x1920 frame
+  # (TikTok / Reels buttons on the right, caption + UI area at the bottom).
+  safe_zone: {top: 220, bottom: 420, left: 60, right: 160}
+  captions:
+    max_words: 3                # words shown at once
+    max_chars: 18
+    max_gap_seconds: 0.5        # a pause longer than this starts a new caption group
+    center_y: 1300              # vertical centre of the caption line
+    font_size: 92
+    min_font_size: 56
+    uppercase: true
+    text_color: "#FFFFFF"
+    highlight_color: "#FFE600"  # the word being spoken
+    stroke_color: "#000000"
+    stroke_width: 8
+    # First font found is used. Add your own .ttf path at the top to change the look.
+    fonts:
+      - /System/Library/Fonts/Supplemental/Impact.ttf
+      - /System/Library/Fonts/Supplemental/Arial Black.ttf
+      - /System/Library/Fonts/Helvetica.ttc
+      - /usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf
+  credit:
+    enabled: true               # streamer credit on every clip (account-safety rule)
+    font_size: 34
+  punch_in:
+    enabled: true
+    max_zoom: 1.12              # 12% push toward the centre (keep at or below ~1.15)
+    min_gap_seconds: 4.0        # minimum time between two punch-ins
+    prominence: 0.6             # how much louder than normal a moment must be (0-1)
+
+# ---------------------------------------------------------------------
+# Hooks (the first line the viewer sees and hears)
+# ---------------------------------------------------------------------
+hooks:
+  library: hooks/library.yaml
+  options: 3                    # how many hook options are written per clip (you pick in review)
+  max_text_words: 6             # on-screen hook length ("readable in under a second")
+  rotation_days: 14             # do not reuse a template / wording on an account within this many days
+  min_seconds: 2.5              # the on-screen hook stays at least this long
+  max_seconds: 4.5
+  font_size: 76
+  box_padding: 28
+  uppercase: true
+  box_color: "#FFFFFF"
+  text_color: "#111111"
+  # Learned weights per archetype (1.0 = neutral). The analytics loop will
+  # raise the ones that retain viewers best. Example:  stakes: 1.3
+  archetype_weights: {}
+
+# ---------------------------------------------------------------------
+# AI voiceover (generic narrator voices only - never a real person's voice)
+# ---------------------------------------------------------------------
+voice:
+  provider: edge                # edge (free, needs internet) | none | tone (tests)
+  rate: "+8%"                   # slightly faster than default reads better on Shorts
+  start_seconds: 0.15           # the first word must land inside 0-2.5 s
+  duck_volume: 0.25             # stream audio drops to this level under the voice
+  gain: 1.5                     # voice loudness boost so it is always clearly audible
+  voices:
+    en: en-US-ChristopherNeural
+    hinglish: hi-IN-MadhurNeural
+
+# ---------------------------------------------------------------------
+# Quality gate
+# ---------------------------------------------------------------------
+qa:
+  min_edit_events: 3            # punch-ins + jump cuts + cold open + hook must add up to this
+  require_voice: true           # own-channel clips need a voice/commentary line (originality)

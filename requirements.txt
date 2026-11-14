@@ -1,0 +1,10 @@
+pyyaml
+numpy
+pillow
+anthropic
+httpx
+python-dotenv
+pytest
+edge-tts
+# Local Whisper on Apple Silicon (skip on Linux; use transcribe.provider: groq there)
+mlx-whisper; sys_platform == "darwin"

@@ -1,0 +1,78 @@
+"""Plain data classes shared by every stage of the pipeline.
+
+Keeping these in one small file means each module (detect, story, edit...)
+talks to the others through the same simple shapes.
+"""
+from __future__ import annotations
+
+from dataclasses import dataclass, field
+
+
+@dataclass
+class ChatMessage:
+    """One chat message, normalised so Twitch / Kick / YouTube all look the same."""
+    t: float            # seconds since the start of the stream or video
+    user: str
+    text: str
+    platform: str = "twitch"
+
+
+@dataclass
+class Word:
+    """One spoken word with timing (from Whisper)."""
+    start: float
+    end: float
+    text: str
+
+
+@dataclass
+class Candidate:
+    """A window of the stream that might be a clip. Every candidate is stored,
+    including rejected ones, so thresholds can be tuned later."""
+    start: float
+    end: float
+    peak: float                      # the second where the signals were strongest
+    score: float                     # combined detection score
+    signals: dict = field(default_factory=dict)   # e.g. {"chat_z": 4.1, "audio_z": 2.0}
+    cheap_score: float | None = None              # 0-100 from the cheap AI pass
+    virality: float | None = None                 # 0-100 from the strong AI pass
+    moment_type: str = ""
+    why: str = ""
+    keep: bool = False
+    db_id: int | None = None
+
+
+@dataclass
+class Segment:
+    """A piece of the source video that survives into the final cut."""
+    start: float
+    end: float
+
+    @property
+    def duration(self) -> float:
+        return self.end - self.start
+
+
+@dataclass
+class ClipPlan:
+    """Everything the renderer needs to build one clip."""
+    source: str                      # path to the source video
+    segments: list[Segment]          # in playback order (a cold-open teaser comes first)
+    words: list[Word]                # caption words, already re-timed to clip time
+    peak_clip_time: float            # where the payoff lands in the finished clip
+    credit: str = ""                 # e.g. "twitch.tv/streamername"
+    cold_open: bool = False
+    moment_type: str = ""
+    title: str = ""
+    language: str = "en"             # en | hinglish
+    layout: str = "blur_fill"        # blur_fill | center_crop | facecam_split
+    facecam: dict | None = None      # {x, y, w, h} as fractions of the source frame
+    hook_text: str = ""              # on-screen hook
+    hook_seconds: float = 0.0        # how long the hook stays on screen
+    voice_path: str | None = None    # AI voiceover audio file for the hook line
+    voice_seconds: float = 0.0
+    punch_times: list[float] = field(default_factory=list)   # clip times of punch-ins
+
+    @property
+    def duration(self) -> float:
+        return sum(seg.duration for seg in self.segments)
