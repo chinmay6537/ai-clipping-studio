@@ -3,6 +3,8 @@ numpy
 pillow
 anthropic
 httpx
+certifi
+streamlink
 python-dotenv
 pytest
 edge-tts

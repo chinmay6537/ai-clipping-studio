@@ -40,6 +40,11 @@ class Candidate:
     why: str = ""
     keep: bool = False
     db_id: int | None = None
+    # Where the footage lives. Times above are always STREAM time; for live
+    # streams and VODs the footage is a short window file that starts at
+    # `offset` seconds of stream time (offline files: offset 0).
+    video: str = ""
+    offset: float = 0.0
 
 
 @dataclass
@@ -72,6 +77,7 @@ class ClipPlan:
     voice_path: str | None = None    # AI voiceover audio file for the hook line
     voice_seconds: float = 0.0
     punch_times: list[float] = field(default_factory=list)   # clip times of punch-ins
+    source_offset: float = 0.0       # stream time where the `source` file starts (segments use stream time)
 
     @property
     def duration(self) -> float:

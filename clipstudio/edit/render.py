@@ -13,7 +13,7 @@ from pathlib import Path
 
 from ..core import ffmpeg
 from ..core.config import Config
-from ..core.models import ClipPlan
+from ..core.models import ClipPlan, Segment
 from . import captions, hook_overlay, punch_in
 from .layout import FACECAM_PANEL_HEIGHT, layout_filter
 
@@ -26,17 +26,22 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
     work_dir.mkdir(parents=True, exist_ok=True)
     out_path.parent.mkdir(parents=True, exist_ok=True)
 
+    # Segments are in stream time; the source file starts at plan.source_offset.
+    # (Clamped at 0: a cut can never reach before the start of a window file.)
+    segments = [Segment(max(0.0, s.start - plan.source_offset), s.end - plan.source_offset)
+                for s in plan.segments if s.end - plan.source_offset > 0.05]
+
     # Read only the part of the source we need (fast seek), then cut inside it.
-    win_start = min(s.start for s in plan.segments)
-    win_end = max(s.end for s in plan.segments)
+    win_start = min(s.start for s in segments)
+    win_end = max(s.end for s in segments)
     inputs = ["-ss", f"{win_start:.3f}", "-t", f"{win_end - win_start + 0.5:.3f}", "-i", str(plan.source)]
     next_input = 1
 
     # ---- 1. story cut -------------------------------------------------------
-    n = len(plan.segments)
+    n = len(segments)
     graph = [f"[0:v]split={n}" + "".join(f"[vs{i}]" for i in range(n)),
              f"[0:a]asplit={n}" + "".join(f"[as{i}]" for i in range(n))]
-    for i, seg in enumerate(plan.segments):
+    for i, seg in enumerate(segments):
         a, b = seg.start - win_start, seg.end - win_start
         graph.append(f"[vs{i}]trim=start={a:.3f}:end={b:.3f},setpts=PTS-STARTPTS[v{i}]")
         graph.append(f"[as{i}]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS[a{i}]")

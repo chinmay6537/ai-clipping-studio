@@ -51,6 +51,17 @@ CREATE TABLE IF NOT EXISTS hooks_used (  -- rotation memory: no repeated wording
     account_key TEXT,                 -- e.g. "en" (later "en:youtube")
     template_id TEXT, wording TEXT, created_at REAL
 );
+CREATE TABLE IF NOT EXISTS inputs (   -- links pasted in the CLI / dashboard, picked up by the watcher
+    id INTEGER PRIMARY KEY,
+    url TEXT NOT NULL,
+    platform TEXT, kind TEXT,         -- kind: live | vod | unknown
+    channel TEXT,
+    language TEXT DEFAULT 'en',
+    start REAL, end REAL,             -- optional VOD range in seconds
+    status TEXT DEFAULT 'new',        -- new | watching | processing | done | failed
+    note TEXT,
+    created_at REAL
+);
 CREATE TABLE IF NOT EXISTS channel_layout (  -- remembered facecam position per channel
     channel TEXT PRIMARY KEY,
     facecam TEXT,                     -- JSON {x, y, w, h} as fractions of the frame, or null

@@ -11,7 +11,10 @@ profile: gta6
 
 paths:
   database: data/studio.db     # SQLite file (created automatically)
-  buffers: data/buffers        # rolling stream recordings (Phase 1, day 3)
+  buffers: data/buffers        # rolling stream recordings
+  windows: data/windows        # short footage windows around detected moments
+  vods: data/vods              # audio + sections downloaded from VODs
+  health: data/health.json     # live status of every watched stream (for the dashboard)
   work: data/work              # temporary files for a clip being rendered
   clips: out/clips             # finished clips waiting for review
 
@@ -43,6 +46,37 @@ transcribe:
   provider: mlx
   mlx_model: mlx-community/whisper-large-v3-turbo
   groq_model: whisper-large-v3-turbo
+
+# ---------------------------------------------------------------------
+# Live watching (Twitch / Kick / YouTube Live)
+# ---------------------------------------------------------------------
+watch:
+  max_streams: 3                # streams recorded at once (laptop: 2-4)
+  min_free_gb: 3                # stop adding streams when the disk gets this full
+  buffer_minutes: 10            # rolling recording kept per stream (older segments deleted)
+  segment_seconds: 10
+  quality: "720p,720p60,480p,best"   # first one the stream offers is used
+  analyze_every_seconds: 10
+  max_restarts: 4               # a recorder that dies this often in a row = stream ended
+  # Auto-discovery (needs TWITCH_CLIENT_ID / SECRET). Manual links always work.
+  discovery: true
+  discover_every_minutes: 10
+  languages: [en, hi]           # Twitch stream languages to consider
+  language_map: {en: en, hi: hinglish}   # stream language -> which account set the clips are for
+  min_viewers: 150
+  max_viewers: 0                # 0 = no limit (huge streams are already clipped by many)
+  watchlist: []                 # channel logins watched first, e.g. campaign streamers
+  watchlist_only: false         # true = only ever watch the watchlist
+  blocklist: []                 # streamers who asked not to be clipped - never watched
+
+# ---------------------------------------------------------------------
+# VODs / past broadcasts (any link yt-dlp understands)
+# ---------------------------------------------------------------------
+vod:
+  max_candidates: 12            # strongest audio/viewer-clip moments sent to the AI per VOD
+  video_height: 720
+  window_before_seconds: 6      # extra footage downloaded around each shortlisted moment
+  window_after_seconds: 4
 
 # ---------------------------------------------------------------------
 # Moment detection

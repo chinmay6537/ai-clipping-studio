@@ -118,7 +118,8 @@ def strong_pass(shortlist: list[Candidate], indexes: dict[int, int], words_for: 
         payload["moment_types"] = profile.get("moment_types", [])
         payload["frame_times"] = times
         # The fake provider ignores images, so skip the ffmpeg work for it.
-        frames = [] if provider.name == "fake" else ffmpeg.extract_frames(video, times, width)
+        frames = [] if provider.name == "fake" else ffmpeg.extract_frames(
+            cand.video or video, [t - cand.offset for t in times], width)
         try:
             verdict = provider.complete_json("judge_moment", "strong", STRONG_SYSTEM, payload,
                                              STRONG_SCHEMA, images=frames)

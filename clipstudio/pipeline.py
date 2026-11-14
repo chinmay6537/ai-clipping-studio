@@ -1,21 +1,23 @@
-"""The offline pipeline: one video file (+ optional chat log) in, clips out.
+"""The shared pipeline stages.
 
-    video -> detect -> AI select -> story cut -> render -> QA -> review queue
+    detect -> AI select -> story cut -> hook + voice -> render -> QA -> review queue
 
-The live watcher (day 3) feeds the same stages from rolling stream buffers,
-so everything here is shared between live streams, VODs and tests.
+`process_video` runs everything on one file on disk. Live streams and VODs
+detect candidates their own way (rolling buffers, audio-first downloads) and
+then hand them to the same `clip_candidates`, so every source gets exactly
+the same selection, editing and QA.
 """
 from __future__ import annotations
 
 import json
-from dataclasses import asdict
+from dataclasses import asdict, dataclass
 from pathlib import Path
 
 from .core import db as dbmod
 from .core import ffmpeg
 from .core.config import Config, load_profile
 from .core.llm import make_provider
-from .core.models import ChatMessage, ClipPlan
+from .core.models import Candidate, ChatMessage, ClipPlan, Word
 from .core.transcribe import make_transcriber
 from .detect import audio_spike, chat_spike, scorer, select
 from .edit import punch_in, voiceover
@@ -25,6 +27,37 @@ from .hooks import engine as hook_engine
 from .qa.originality import check_originality
 from .qa.technical import check_clip
 from .story.cut import build_cut
+
+
+@dataclass
+class Context:
+    """Everything the stages need, bundled so it can be passed around.
+    One Context per thread (SQLite connections must not be shared)."""
+    cfg: Config
+    conn: object
+    provider: object
+    transcriber: object
+    profile: dict
+    log: object = print
+
+    @classmethod
+    def create(cls, cfg: Config, words_file: str | Path | None = None, log=print) -> "Context":
+        conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        return cls(cfg, conn, make_provider(cfg, conn), make_transcriber(cfg, words_file), load_profile(cfg), log)
+
+
+@dataclass
+class Source:
+    """Who the footage belongs to (for the credit, facecam memory and the DB)."""
+    stream_id: int
+    channel: str = ""
+    platform: str = "file"
+    language: str = "en"
+
+    @property
+    def credit(self) -> str:
+        prefix = {"twitch": "twitch.tv/", "kick": "kick.com/", "youtube": "youtube.com/@"}.get(self.platform, "")
+        return f"{prefix}{self.channel}" if self.channel else ""
 
 
 def load_chat_log(path: str | Path | None) -> list[ChatMessage]:
@@ -41,121 +74,174 @@ def load_chat_log(path: str | Path | None) -> list[ChatMessage]:
     return messages
 
 
-def process_video(video: str | Path, cfg: Config, chat_log: str | Path | None = None,
-                  words_file: str | Path | None = None, channel: str = "", platform: str = "file",
-                  language: str = "en", log=print) -> list[dict]:
-    """Runs the whole pipeline on one video. Returns one dict per finished clip."""
-    video = str(video)
-    profile = load_profile(cfg)
-    conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
-    provider = make_provider(cfg, conn)
-    transcriber = make_transcriber(cfg, words_file)
-    info = ffmpeg.probe(video)
-    duration = info["duration"]
-    stream_id = dbmod.insert(conn, "streams", platform=platform, channel=channel or Path(video).stem, url=video)
-
-    # ---- 1. Detect: chat spikes + audio spikes -> candidate windows --------
+def signal_series(cfg: Config, profile: dict, chat: list[ChatMessage], loudness_db: list[float],
+                  duration: float, clip_heat: list[float] | None = None):
+    """Chat + audio (+ viewer clips) -> per-bucket scores. Shared by files, VODs and live."""
     bucket = float(cfg.get("detect.bucket_seconds", 5))
     baseline = int(float(cfg.get("detect.baseline_seconds", 120)) // bucket)
     min_buckets = int(cfg.get("detect.min_baseline_buckets", 4))
-    chat = load_chat_log(chat_log)
     moods, clip_calls = chat_spike.build_matchers(profile)
     buckets = chat_spike.bucket_chat(chat, bucket, duration, moods, clip_calls)
     chat_z = chat_spike.chat_scores(buckets, baseline, min_buckets,
                                     float(cfg.get("detect.chat.min_std", 1.0)),
                                     float(cfg.get("detect.chat.hype_bonus", 0.5)),
                                     float(cfg.get("detect.chat.clip_call_bonus", 1.5)))
-    audio_z = audio_spike.audio_scores(audio_spike.loudness_series(video, bucket), baseline, min_buckets,
+    audio_z = audio_spike.audio_scores(loudness_db, baseline, min_buckets,
                                        float(cfg.get("detect.audio.min_std_db", 2.0)))
-    scores = scorer.combine(chat_z, audio_z, None, cfg)
-    candidates = scorer.find_candidates(scores, chat_z, audio_z, buckets, duration, cfg)
-    log(f"detect: {len(candidates)} candidate window(s) in {duration:.0f}s of video (AI provider: {provider.name})")
+    scores = scorer.combine(chat_z, audio_z, clip_heat, cfg)
+    return scores, chat_z, audio_z, buckets
+
+
+def store_candidates(ctx: Context, src: Source, candidates: list[Candidate]) -> None:
     for cand in candidates:
-        cand.db_id = dbmod.insert(conn, "moments", stream_id=stream_id, start=cand.start, end=cand.end,
+        cand.db_id = dbmod.insert(ctx.conn, "moments", stream_id=src.stream_id, start=cand.start, end=cand.end,
                                   peak=cand.peak, score=cand.score, signals=cand.signals)
+
+
+def transcribe_candidate(ctx: Context, cand: Candidate, default_video: str) -> list[Word]:
+    """Words for a candidate (a little before and after it), in stream time."""
+    video = cand.video or default_video
+    length = ffmpeg.probe(video)["duration"]
+    local_start = max(0.0, cand.start - 5 - cand.offset)
+    local_end = min(length, cand.end + 2 - cand.offset)
+    if cand.offset == 0:
+        return ctx.transcriber.transcribe(video, local_start, local_end)
+    return [Word(w.start + cand.offset, w.end + cand.offset, w.text)
+            for w in ctx.transcriber.transcribe(video, local_start, local_end)]
+
+
+def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat: list[ChatMessage],
+                    default_video: str = "", fetch_video=None) -> list[dict]:
+    """AI selection + editing + QA for candidates that are already in the DB.
+    Returns one dict per finished clip.
+
+    fetch_video: optional callable(candidate) used for VODs - the cheap pass
+    runs on audio only, and real footage is downloaded just for the shortlist."""
+    cfg, conn, provider = ctx.cfg, ctx.conn, ctx.provider
     if not candidates:
         return []
 
-    # ---- 2. Transcribe only the candidate windows (keeps cost near zero) ---
-    words_for = {i: transcriber.transcribe(video, max(0.0, c.start - 5), min(duration, c.end + 2))
-                 for i, c in enumerate(candidates)}
+    # Transcribe only the candidate windows (keeps cost near zero).
+    words_for = {i: transcribe_candidate(ctx, c, default_video) for i, c in enumerate(candidates)}
 
-    # ---- 3. Two-pass AI selection ------------------------------------------
-    shortlist = select.cheap_pass(candidates, words_for, chat, provider, cfg, profile)
+    # Two-pass AI selection.
+    shortlist = select.cheap_pass(candidates, words_for, chat, provider, cfg, ctx.profile)
+    if fetch_video is not None:
+        fetched = []
+        for cand in shortlist:
+            try:
+                fetch_video(cand)
+                fetched.append(cand)
+            except Exception as e:                    # download failed: skip this moment, keep the rest
+                cand.why = f"footage download failed: {e}"
+                ctx.log(f"moment {cand.db_id}: {cand.why}")
+        shortlist = fetched
     indexes = {id(c): i for i, c in enumerate(candidates)}
-    kept = select.strong_pass(shortlist, indexes, words_for, chat, video, provider, cfg, profile)
+    kept = select.strong_pass(shortlist, indexes, words_for, chat, default_video, provider, cfg, ctx.profile)
     for cand in candidates:
         status = "kept" if cand in kept else "shortlisted" if cand in shortlist else "rejected"
         dbmod.update(conn, "moments", cand.db_id, cheap_score=cand.cheap_score, virality=cand.virality,
                      moment_type=cand.moment_type, why=cand.why, status=status)
-    log(f"select: {len(shortlist)} shortlisted, {len(kept)} kept")
+    ctx.log(f"select: {len(candidates)} candidate(s), {len(shortlist)} shortlisted, {len(kept)} kept "
+            f"(AI provider: {provider.name})")
 
-    # ---- 4. Per clip: story cut -> hook -> voice -> edit plan -> render -> QA -----
     results = []
+    for cand in kept:
+        try:
+            results.append(make_clip(ctx, src, cand, words_for[indexes[id(cand)]], chat, default_video))
+        except ffmpeg.FFmpegError as e:
+            ctx.log(f"render failed for moment {cand.db_id}: {e}")
+    return results
+
+
+def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], chat: list[ChatMessage],
+              default_video: str) -> dict:
+    """Story cut -> hook -> voice -> edit plan -> render -> QA for one moment."""
+    cfg, conn, provider = ctx.cfg, ctx.conn, ctx.provider
+    video = cand.video or default_video
     clips_dir = cfg.path("paths.clips", "out/clips")
     work_root = cfg.path("paths.work", "data/work")
-    credit = f"twitch.tv/{channel}" if channel and platform == "twitch" else channel
-    for cand in kept:
-        raw_window = (cand.start, cand.end)
-        words = words_for[indexes[id(cand)]]
-        cut = build_cut(cand.start, cand.end, cand.peak, words, cfg)
-        facecam = facecam_for_channel(conn, channel, video, cand.peak, provider, cfg)
-        plan = ClipPlan(source=video, segments=cut["segments"], words=cut["words"],
-                        peak_clip_time=cut["peak_clip_time"], cold_open=cut["cold_open"], credit=credit,
-                        moment_type=cand.moment_type, title=cand.signals.get("title", ""),
-                        language=language, layout=choose_layout(cfg, facecam), facecam=facecam)
-        clip_id = dbmod.insert(conn, "clips", moment_id=cand.db_id, duration=plan.duration, title=plan.title,
-                               language=language, status="rendering")
-        work_dir = work_root / f"clip_{clip_id:05d}"
 
-        # Hook: 3 grounded options, best one used; all 3 stored for the review screen.
-        facts = {"game": profile.get("name", ""), "language": language, "moment_type": cand.moment_type,
-                 "facts": cand.signals.get("facts", []), "title": plan.title,
-                 "transcript": " ".join(w.text for w in cut["words"])[:1500],
-                 "chat_sample": [m.text[:80] for m in chat if cand.peak - 5 <= m.t <= cand.peak + 20][:20]}
-        hooks = hook_engine.hooks_for_clip(facts, cand.moment_type, language, provider, cfg, conn, seed=clip_id)
-        if hooks:
-            best = hooks[0]
-            plan.hook_text = best.text
-            hook_engine.remember(conn, language, best)
-            spoken = voiceover.synthesize(best.voice, language, cfg, work_dir)
-            if spoken:
-                plan.voice_path, plan.voice_seconds = str(spoken[0]), spoken[1]
-            plan.hook_seconds = min(float(cfg.get("hooks.max_seconds", 4.5)),
-                                    max(float(cfg.get("hooks.min_seconds", 2.5)), plan.voice_seconds + 0.5))
+    raw_window = (cand.start, cand.end)
+    cut = build_cut(cand.start, cand.end, cand.peak, words, cfg)
+    facecam = facecam_for_channel(conn, src.channel, video, cand.peak - cand.offset, provider, cfg)
+    plan = ClipPlan(source=video, source_offset=cand.offset, segments=cut["segments"], words=cut["words"],
+                    peak_clip_time=cut["peak_clip_time"], cold_open=cut["cold_open"], credit=src.credit,
+                    moment_type=cand.moment_type, title=cand.signals.get("title", ""),
+                    language=src.language, layout=choose_layout(cfg, facecam), facecam=facecam)
+    clip_id = dbmod.insert(conn, "clips", moment_id=cand.db_id, duration=plan.duration, title=plan.title,
+                           language=src.language, status="rendering")
+    work_dir = work_root / f"clip_{clip_id:05d}"
 
-        # Punch-ins on the loudest moments of the finished cut (always one on the payoff).
-        if cfg.get("edit.punch_in.enabled", True):
-            envelope = []
-            for seg in plan.segments:
-                envelope += audio_spike.loudness_series(video, 0.2, seg.start, seg.end)
-            plan.punch_times = punch_in.emphasis_times(
-                envelope, 0.2, plan.peak_clip_time,
-                float(cfg.get("edit.punch_in.min_gap_seconds", 4.0)),
-                float(cfg.get("edit.punch_in.prominence", 0.6)))
+    # Hook: 3 grounded options, best one used; all 3 stored for the review screen.
+    facts = {"game": ctx.profile.get("name", ""), "language": src.language, "moment_type": cand.moment_type,
+             "facts": cand.signals.get("facts", []), "title": plan.title,
+             "transcript": " ".join(w.text for w in cut["words"])[:1500],
+             "chat_sample": [m.text[:80] for m in chat if cand.peak - 5 <= m.t <= cand.peak + 20][:20]}
+    hooks = hook_engine.hooks_for_clip(facts, cand.moment_type, src.language, provider, cfg, conn, seed=clip_id)
+    if hooks:
+        best = hooks[0]
+        plan.hook_text = best.text
+        hook_engine.remember(conn, src.language, best)
+        spoken = voiceover.synthesize(best.voice, src.language, cfg, work_dir)
+        if spoken:
+            plan.voice_path, plan.voice_seconds = str(spoken[0]), spoken[1]
+        plan.hook_seconds = min(float(cfg.get("hooks.max_seconds", 4.5)),
+                                max(float(cfg.get("hooks.min_seconds", 2.5)), plan.voice_seconds + 0.5))
 
-        out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
-        render_clip(plan, out_path, cfg, work_dir)
+    # Punch-ins on the loudest moments of the finished cut (always one on the payoff).
+    if cfg.get("edit.punch_in.enabled", True):
+        envelope = []
+        for seg in plan.segments:
+            envelope += audio_spike.loudness_series(video, 0.2, seg.start - cand.offset, seg.end - cand.offset)
+        plan.punch_times = punch_in.emphasis_times(
+            envelope, 0.2, plan.peak_clip_time,
+            float(cfg.get("edit.punch_in.min_gap_seconds", 4.0)),
+            float(cfg.get("edit.punch_in.prominence", 0.6)))
 
-        # QA gate: the file itself, then the originality checklist.
-        technical = check_clip(out_path, cfg, cold_open=plan.cold_open)
-        originality = check_originality(plan, cfg, raw_window, had_speech=bool(words))
-        qa = {"passed": technical["passed"] and originality["passed"],
-              "technical": technical, "originality": originality}
-        status = "review" if qa["passed"] else "failed_qa"
-        dbmod.update(conn, "clips", clip_id, path=str(out_path), qa=qa, status=status, hook=plan.hook_text,
-                     hooks=hook_engine.hooks_as_dicts(hooks),
-                     plan={"segments": [asdict(s) for s in plan.segments], "cold_open": plan.cold_open,
-                           "layout": plan.layout, "facecam": plan.facecam, "punch_times": plan.punch_times,
-                           "voice": plan.voice_path is not None, "hook_seconds": plan.hook_seconds})
-        failed = [name for part in (technical, originality) for name, c in part["checks"].items() if not c["ok"]]
-        log(f"clip {clip_id}: {plan.duration:.1f}s, virality {cand.virality:.0f}, type {cand.moment_type}, "
+    out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
+    render_clip(plan, out_path, cfg, work_dir)
+
+    # QA gate: the file itself, then the originality checklist.
+    technical = check_clip(out_path, cfg, cold_open=plan.cold_open)
+    originality = check_originality(plan, cfg, raw_window, had_speech=bool(words))
+    qa = {"passed": technical["passed"] and originality["passed"],
+          "technical": technical, "originality": originality}
+    status = "review" if qa["passed"] else "failed_qa"
+    dbmod.update(conn, "clips", clip_id, path=str(out_path), qa=qa, status=status, hook=plan.hook_text,
+                 hooks=hook_engine.hooks_as_dicts(hooks),
+                 plan={"segments": [asdict(s) for s in plan.segments], "cold_open": plan.cold_open,
+                       "layout": plan.layout, "facecam": plan.facecam, "punch_times": plan.punch_times,
+                       "voice": plan.voice_path is not None, "hook_seconds": plan.hook_seconds,
+                       "source": video, "source_offset": cand.offset})
+    failed = [name for part in (technical, originality) for name, c in part["checks"].items() if not c["ok"]]
+    ctx.log(f"clip {clip_id}: {plan.duration:.1f}s, virality {cand.virality:.0f}, type {cand.moment_type}, "
             f"layout {plan.layout}, hook \"{plan.hook_text}\", {len(plan.punch_times)} punch-in(s), "
             f"QA {'passed' if qa['passed'] else 'FAILED: ' + ', '.join(failed)} -> {out_path}")
-        results.append({"clip_id": clip_id, "path": str(out_path), "duration": plan.duration,
-                        "virality": cand.virality, "moment_type": cand.moment_type, "hook": plan.hook_text,
-                        "hooks": hook_engine.hooks_as_dicts(hooks), "layout": plan.layout,
-                        "punch_times": plan.punch_times, "voice": plan.voice_path is not None,
-                        "qa": qa, "status": status, "peak_clip_time": plan.peak_clip_time})
-    conn.close()
-    return results
+    return {"clip_id": clip_id, "path": str(out_path), "duration": plan.duration,
+            "virality": cand.virality, "moment_type": cand.moment_type, "hook": plan.hook_text,
+            "hooks": hook_engine.hooks_as_dicts(hooks), "layout": plan.layout,
+            "punch_times": plan.punch_times, "voice": plan.voice_path is not None,
+            "qa": qa, "status": status, "peak_clip_time": plan.peak_clip_time}
+
+
+def process_video(video: str | Path, cfg: Config, chat_log: str | Path | None = None,
+                  words_file: str | Path | None = None, channel: str = "", platform: str = "file",
+                  language: str = "en", log=print) -> list[dict]:
+    """Runs the whole pipeline on one video file. Returns one dict per finished clip."""
+    video = str(video)
+    ctx = Context.create(cfg, words_file, log)
+    try:
+        duration = ffmpeg.probe(video)["duration"]
+        src = Source(dbmod.insert(ctx.conn, "streams", platform=platform, channel=channel or Path(video).stem,
+                                  url=video), channel, platform, language)
+        chat = load_chat_log(chat_log)
+        bucket = float(cfg.get("detect.bucket_seconds", 5))
+        scores, chat_z, audio_z, buckets = signal_series(cfg, ctx.profile, chat,
+                                                         audio_spike.loudness_series(video, bucket), duration)
+        candidates = scorer.find_candidates(scores, chat_z, audio_z, buckets, duration, cfg)
+        log(f"detect: {len(candidates)} candidate window(s) in {duration:.0f}s of video")
+        store_candidates(ctx, src, candidates)
+        return clip_candidates(ctx, src, candidates, chat, default_video=video)
+    finally:
+        ctx.conn.close()
