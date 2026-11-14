@@ -61,10 +61,33 @@ def load_config(path: str | Path | None = None, overrides: dict | None = None) -
         for key in keys[:-1]:
             node = node.setdefault(key, {})
         node[keys[-1]] = value
+    # What the learning loop changed (data/learned.yaml) goes on top.
+    learning = data.get("learning", {}) or {}
+    learned = Path(learning.get("file", "data/learned.yaml"))
+    learned = learned if learned.is_absolute() else ROOT / learned
+    if learning.get("enabled", True) and learned.exists():
+        extra = yaml.safe_load(learned.read_text(encoding="utf-8")) or {}
+        extra.pop("_why", None)
+        _deep_merge(data, extra)
     return Config(data)
+
+
+def _deep_merge(base: dict, extra: dict) -> None:
+    for key, value in extra.items():
+        if isinstance(value, dict) and isinstance(base.get(key), dict):
+            _deep_merge(base[key], value)
+        else:
+            base[key] = value
 
 
 def load_profile(cfg: Config, name: str | None = None) -> dict:
     """Reads the game profile YAML named in config.yaml (or `name`)."""
     name = name or cfg.get("profile", "gta6")
     return yaml.safe_load((cfg.root / "profiles" / f"{name}.yaml").read_text(encoding="utf-8"))
+
+
+def moment_family(profile: dict | None, moment_type: str) -> list[str]:
+    """The moment type plus the library types it maps to in this game's
+    profile (e.g. VALORANT 'clutch' -> GTA-tagged 'heist_win', 'stunt')."""
+    mapped = ((profile or {}).get("hook_moment_map", {}) or {}).get(moment_type, [])
+    return [moment_type] + [m for m in mapped if m != moment_type]

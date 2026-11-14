@@ -14,6 +14,7 @@ from clipstudio.core.config import load_config  # noqa: E402
 def cfg(tmp_path):
     return load_config(overrides={
         "llm.provider": "fake",
+        "learning.file": str(tmp_path / "learned.yaml"),
         "voice.provider": "tone",          # a beep instead of real TTS: tests need no internet
         "paths.database": str(tmp_path / "studio.db"),
         "paths.work": str(tmp_path / "work"),

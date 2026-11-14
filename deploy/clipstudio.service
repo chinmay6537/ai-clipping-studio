@@ -1,0 +1,22 @@
+# systemd service (the option without Docker). Install on the VPS:
+#   sudo cp deploy/clipstudio.service /etc/systemd/system/
+#   sudo systemctl daemon-reload && sudo systemctl enable --now clipstudio
+#   journalctl -u clipstudio -f        (logs)
+# Assumes the project lives in /home/studio/ai-clipping-studio with its .venv (see docs/VPS.md).
+[Unit]
+Description=AI Clipping Studio (watcher + dashboard + Telegram bot)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+User=studio
+WorkingDirectory=/home/studio/ai-clipping-studio
+ExecStart=/home/studio/ai-clipping-studio/.venv/bin/python -m clipstudio run
+Restart=on-failure
+RestartSec=10
+KillSignal=SIGINT
+TimeoutStopSec=30
+Environment=PYTHONUNBUFFERED=1
+
+[Install]
+WantedBy=multi-user.target

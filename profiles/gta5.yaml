@@ -1,0 +1,42 @@
+# Game profile: GTA V - use it to test on live GTA V streams before GTA 6 launches
+# (python -m clipstudio --profile gta5 run).
+name: GTA V
+twitch_category: "Grand Theft Auto V"
+kick_category: "Grand Theft Auto V"
+youtube_keywords: ["GTA 5", "GTA V", "GTA Online"]
+languages: [en, hi]
+
+# Words / emotes that signal a moment, grouped by mood.
+# Matched as WHOLE words, case-insensitive ("lol" matches, "lollipop" does not).
+hype_words:
+  funny: [lol, lmao, lmfao, kekw, omegalul, lul, icant, haha, rofl]
+  shock: [wtf, omg, "no way", noway, holy, pog, pogchamp, poggers, monkas, yooo]
+  hype:  [w, dub, lets go, letsgo, gg, insane, crazy, goated, clutch, fire]
+  rage:  [l, rip, f, scam, rigged, trash, bruh, nooo, sadge]
+
+# Phrases that mean "someone should clip this".
+clip_calls: ["clip it", "clip that", "clip this", "clipped", "someone clip"]
+
+# Moment types the AI can label a clip with for this game.
+moment_types:
+  - police_chase
+  - heist_fail
+  - heist_win
+  - glitch_or_bug
+  - npc_chaos
+  - stunt
+  - crash_or_explosion
+  - funny_reaction
+  - rage
+  - discovery_or_easter_egg
+
+# Topics a clip must never be about (the QA gate drops these).
+banned_topics:
+  - real-world slurs
+  - doxxing or personal information on screen
+  - sexual content
+
+# Hashtags the writer may use (it picks the best few per platform).
+hashtags:
+  en: [GTA5, GTA, GTAOnline, GTAV, gaming, gamingclips]
+  hinglish: [GTA5, GTA5India, GTA, IndianGamer, gamingclips, GTAV]

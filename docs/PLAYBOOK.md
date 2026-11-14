@@ -11,7 +11,7 @@ zero rejected campaign submissions and zero account warnings.
 - [ ] Join the campaigns you want (Whop Content Rewards etc.) and enter each brief in the dashboard
       **Campaigns** tab: streamers, required tags/text, allowed platforms, length rules.
 - [ ] Put campaign streamers on `watch.watchlist` in `config.yaml` so they are watched first.
-- [ ] Set `twitch_category` back to `"Grand Theft Auto VI"` in `profiles/gta6.yaml` on launch day.
+- [ ] Until launch, run with `--profile gta5` (live GTA V streams). On launch day, drop `--profile` - GTA 6 is the default.
 - [ ] Do one full dry run: `run` for an hour on GTA V, approve one clip, post it to a private/test
       account from the export pack, mark it posted.
 
@@ -26,6 +26,8 @@ zero rejected campaign submissions and zero account warnings.
 | Late night / early morning (English set) | Post English clips for US/UK evenings (roughly 11 pm - 7 am IST). |
 | When a post is due | Open the **Post queue** tab (the header shows how many are due), copy the caption, post from the app, paste the link into **Mark posted**. If a slot is at an awkward hour (English slots are US/UK evenings = late night / early morning in India), upload earlier and use the platform's own "Schedule" option. |
 | After posting | Submit campaign clips on the campaign page right away. |
+| 2-3 days after posting | Copy each post's numbers (views, viewed vs swiped / 3-sec hold, average % viewed) into the **Insights** tab. |
+| Once a week | Read **Insights -> Suggestions** and press **Apply** if they make sense (it changes hook weights, pickiness and clip length; restart the studio afterwards). |
 | End of day | Glance at what got approved vs rejected and why, and at the **Dropped** tab: if the critic keeps dropping clips you would have posted, lower `qa.critic_min_score` a little. |
 
 ## Posting rules (account safety = money safety)

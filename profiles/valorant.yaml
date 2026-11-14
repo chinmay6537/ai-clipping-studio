@@ -1,0 +1,59 @@
+# Game profile: VALORANT - the second game, proving the studio is not GTA-only.
+name: VALORANT
+twitch_category: "VALORANT"
+kick_category: "VALORANT"
+youtube_keywords: ["Valorant", "Valorant clips"]
+languages: [en, hi]
+
+hype_words:
+  funny: [lol, lmao, lmfao, kekw, omegalul, lul, icant, haha]
+  shock: [wtf, omg, "no way", noway, holy, pog, pogchamp, monkas, yooo]
+  hype:  [w, ace, clutch, insane, cracked, nasty, goated, gg, "lets go", letsgo]
+  rage:  [l, bruh, throw, thrower, trash, sadge, ff, whiff, rigged]
+
+clip_calls: ["clip it", "clip that", "clip this", "clipped", "someone clip"]
+
+moment_types:
+  - ace
+  - clutch
+  - insane_shot
+  - whiff
+  - troll_play
+  - comeback
+  - funny_reaction
+  - rage
+
+# Hook templates are tagged with GTA-style moment types. This maps each
+# VALORANT moment to the closest ones, so the same library works here.
+hook_moment_map:
+  ace: [heist_win, stunt]
+  clutch: [heist_win, stunt]
+  insane_shot: [stunt, discovery_or_easter_egg]
+  whiff: [heist_fail, rage]
+  troll_play: [npc_chaos, funny_reaction]
+  comeback: [heist_win]
+  funny_reaction: [funny_reaction]
+  rage: [rage]
+
+# Hook templates containing these words never fit this game.
+avoid_words: [heist, cops, police, getaway, car, cars, drive, driving, stars, npc, npcs, rockstar, physics, scooter, stealth]
+
+# Emoji pop per moment type (Noto Emoji names in assets/emoji/).
+emoji_map:
+  ace: [fire, trophy]
+  clutch: [trophy, mindblown]
+  insane_shot: [mindblown, fire]
+  whiff: [skull, cry]
+  troll_play: [laugh, flushed]
+  comeback: [trophy, fire]
+  funny_reaction: [laugh, cry]
+  rage: [cry, skull]
+
+hashtags:
+  en: [Valorant, ValorantClips, valorantmoments, fps, gaming]
+  hinglish: [Valorant, ValorantIndia, IndianGamer, valorantclips, gaming]
+
+banned_topics:
+  - real-world slurs
+  - doxxing or personal information on screen
+  - sexual content

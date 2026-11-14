@@ -20,6 +20,7 @@ from .core.config import load_config
 def main() -> None:
     parser = argparse.ArgumentParser(prog="clipstudio", description="AI clipping studio")
     parser.add_argument("--config", help="path to a config.yaml (default: the one in the project folder)")
+    parser.add_argument("--profile", help="game profile from profiles/ (e.g. gta6, gta5, valorant)")
     sub = parser.add_subparsers(dest="command", required=True)
 
     watch = sub.add_parser("watch", help="watch live streams and clip them")
@@ -57,6 +58,9 @@ def main() -> None:
 
     sub.add_parser("publish", help="upload due automatic posts once (normally the watcher does this every minute)")
 
+    learn = sub.add_parser("learn", help="show what works and suggest setting changes from your results")
+    learn.add_argument("--apply", action="store_true", help="save the suggested changes to data/learned.yaml")
+
     clean = sub.add_parser("cleanup", help="delete old video files the studio no longer needs")
     clean.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
 
@@ -69,7 +73,7 @@ def main() -> None:
     off.add_argument("--language", default="en", choices=["en", "hinglish"], help="language of hook and voice")
 
     args = parser.parse_args()
-    cfg = load_config(args.config)
+    cfg = load_config(args.config, overrides={"profile": args.profile} if args.profile else None)
 
     if args.command == "watch":
         from .inputs.urls import parse_url
@@ -164,6 +168,26 @@ def main() -> None:
             print("publish.youtube.mode is 'export' - nothing uploads automatically (post from the Post queue)")
         else:
             print(f"uploaded {youtube.publish_pending(cfg, conn)} post(s)")
+
+    elif args.command == "learn":
+        from .analytics.learn import apply, suggest
+        from .analytics.report import build_report
+
+        conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        report = build_report(conn, int(cfg.get("learning.days", 30)))
+        print(f"{report['posts']} posts ({report['posts_with_stats']} with stats), {report['total_views']} views, "
+              f"retention {report['avg_retention']}, earnings ${report['total_earnings']}, "
+              f"approval {report['approval']['approval_rate']}%")
+        for dim in ("archetype", "moment_type", "length", "streamer"):
+            for g in report["by"][dim][:3]:
+                print(f"  {dim:12} {g['key']:24} posts {g['posts']:3}  retention {g['retention']}  views {g['avg_views']}")
+        suggestions = suggest(cfg, conn)
+        for s in suggestions:
+            print(("CHANGE " if s["key"] else "ADVICE ") + s["reason"])
+        if args.apply and any(s["key"] for s in suggestions):
+            print(f"saved to {apply(cfg, [s for s in suggestions if s['key']])} - used from the next start")
+        elif not suggestions:
+            print("not enough results yet - enter stats in the dashboard's Insights tab")
 
     elif args.command == "cleanup":
         from .maintenance import cleanup, disk_free_gb

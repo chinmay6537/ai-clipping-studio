@@ -42,12 +42,14 @@ class FakeProvider:
         if task == "judge_moment":
             moods = signals.get("moods", {})
             mood = max(moods, key=moods.get) if moods else "hype"
-            mood_to_type = {"funny": "funny_reaction", "shock": "crash_or_explosion",
-                            "hype": "stunt", "rage": "rage"}
+            allowed = payload.get("moment_types") or ["funny_reaction"]
+            hints = {"funny": ("funny", "troll", "npc"), "shock": ("crash", "insane", "glitch", "clutch"),
+                     "hype": ("stunt", "ace", "clutch", "win"), "rage": ("rage", "whiff", "fail")}
+            moment_type = next((t for hint in hints.get(mood, ()) for t in allowed if hint in t), allowed[0])
             return {
                 "keep": score >= 50,
                 "virality": score,
-                "moment_type": mood_to_type.get(mood, "funny_reaction"),
+                "moment_type": moment_type,
                 "why": "offline heuristic (no AI key configured)",
                 "best_start": payload["window"]["start"],
                 "best_end": payload["window"]["end"],

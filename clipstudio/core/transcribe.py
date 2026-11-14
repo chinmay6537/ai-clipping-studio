@@ -96,9 +96,23 @@ def make_transcriber(cfg: Config, words_file: str | Path | None = None):
     forces the file provider (used by offline runs and tests)."""
     if words_file:
         return FileTranscriber(words_file)
-    choice = cfg.get("transcribe.provider", "mlx")
+    choice = cfg.get("transcribe.provider", "auto")
+    if choice == "auto":
+        choice = auto_provider()
     if choice == "groq":
         return GroqTranscriber(cfg)
     if choice == "mlx":
         return MlxWhisperTranscriber(cfg)
-    raise RuntimeError(f"Unknown transcribe.provider '{choice}' (use mlx, groq or file)")
+    raise RuntimeError(f"Unknown transcribe.provider '{choice}' (use auto, mlx, groq or file)")
+
+
+def auto_provider() -> str:
+    """Local Whisper on an Apple Silicon Mac (free); Groq's cloud Whisper
+    anywhere else (a Linux VPS has no Apple GPU)."""
+    import platform
+
+    if platform.system() == "Darwin" and platform.machine() == "arm64":
+        return "mlx"
+    if os.environ.get("GROQ_API_KEY"):
+        return "groq"
+    raise RuntimeError("no transcriber available here: set GROQ_API_KEY in .env (Linux / VPS needs cloud Whisper)")

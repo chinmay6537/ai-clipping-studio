@@ -43,8 +43,8 @@ function showTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
-  ({ review: loadReview, queue: loadQueue, dropped: loadDropped, campaigns: loadCampaigns, accounts: loadAccounts,
-     streams: loadStreams })[tab]();
+  ({ review: loadReview, queue: loadQueue, dropped: loadDropped, campaigns: loadCampaigns, insights: loadInsights,
+     accounts: loadAccounts, streams: loadStreams })[tab]();
 }
 
 // ---- review ---------------------------------------------------------------------
@@ -351,6 +351,72 @@ $("#queue-list").addEventListener("submit", async (e) => {
     loadQueue();
     loadSummary();
   } catch (err) { toast(err.message, 6000); }
+});
+
+// ---- insights -----------------------------------------------------------------------------
+const STAT_INPUTS = [["views", "Views", 1], ["viewed_vs_swiped", "Viewed vs swiped %", 0.1], ["avg_pct_viewed", "Avg % viewed", 0.1],
+  ["hold_3s", "3-sec hold %", 0.1], ["completion", "Completion %", 0.1], ["likes", "Likes", 1], ["comments", "Comments", 1],
+  ["shares", "Shares", 1], ["earnings", "Earnings $", 0.01]];
+const DIM_NAMES = { platform: "Platform", language: "Account set", streamer: "Streamer", moment_type: "Moment type",
+  archetype: "Hook type", voice: "Voice", memes: "Meme edits", length: "Clip length", hour: "Posting time" };
+
+async function loadInsights() {
+  const [data, posts] = await Promise.all([api("/api/insights"), api("/api/stats/posts")]);
+  const r = data.report, a = r.approval;
+  $("#insight-summary").innerHTML = [
+    `${r.posts} posts (${r.posts_with_stats} with stats)`, `${r.total_views.toLocaleString()} views`,
+    r.avg_retention != null ? `retention ${r.avg_retention}` : "retention —", `$${r.total_earnings} earned`,
+    a.approval_rate != null ? `you approve ${a.approval_rate}%` : "approval —",
+  ].map((t) => `<span class="chip">${esc(t)}</span>`).join("");
+  $("#suggestions").innerHTML = `<h2>Suggestions from your results</h2>` + (data.suggestions.length
+    ? `<ul>${data.suggestions.map((s) => `<li>${esc(s.reason)}${s.key ? ` <span class="why">→ ${esc(s.key)}</span>` : ""}</li>`).join("")}</ul>
+       ${data.suggestions.some((s) => s.key) ? `<button class="primary" data-act="apply">Apply the setting changes</button>
+       <p class="why">Saved to data/learned.yaml; used the next time you start the studio. Delete that file to undo.</p>` : ""}`
+    : `<p class="why">Not enough results yet. Enter stats for at least 3 posts per hook type to start learning.</p>`);
+  $("#stats-list").innerHTML = posts.length ? posts.map((p) => `
+    <form class="card" data-post="${p.id}"><div class="body">
+      <div class="chips"><span class="chip warn">${PLATFORM_NAMES[p.platform]}</span><span class="chip">${esc(when(p.posted_at))}</span>
+        ${p.stats_at ? `<span class="chip good">saved</span>` : ""}${p.url ? `<a class="chip" href="${esc(p.url)}" target="_blank" rel="noopener">open post</a>` : ""}</div>
+      <p class="why">${esc(p.hook || "")}</p>
+      <div class="fixgrid">${STAT_INPUTS.map(([k, label, step]) => `<label>${label}<input type="number" min="0" step="${step}" name="${k}" value="${p[k] ?? ""}"></label>`).join("")}</div>
+      <p class="form-error" role="alert"></p>
+      <div class="actions"><button class="secondary" type="submit">Save numbers</button></div>
+    </div></form>`).join("") : `<p class="empty">Posted clips show up here so you can add their numbers.</p>`;
+  $("#reports").innerHTML = Object.entries(r.by).filter(([, rows]) => rows.length).map(([dim, rows]) => `
+    <div class="card"><div class="body"><h2>${DIM_NAMES[dim] || dim}</h2>
+      <table><thead><tr><th></th><th>Posts</th><th>Avg views</th><th>Retention</th></tr></thead><tbody>
+      ${rows.slice(0, 6).map((g) => `<tr><td>${esc(g.key.replaceAll("_", " "))}</td><td>${g.posts}</td>
+        <td>${g.avg_views != null ? g.avg_views.toLocaleString() : "—"}</td><td>${g.retention ?? "—"}</td></tr>`).join("")}
+      </tbody></table></div></div>`).join("") || `<p class="empty">Reports appear once posts have numbers.</p>`;
+}
+
+$("#tab-insights").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const form = e.target;
+  const err = form.querySelector(".form-error");
+  const body = {};
+  for (const [k] of STAT_INPUTS) {
+    const v = form[k].value.trim();
+    if (v === "") { body[k] = null; continue; }
+    const n = Number(v);
+    if (!Number.isFinite(n) || n < 0) { err.textContent = "Numbers only, no negatives."; return; }
+    if (k.includes("pct") || ["viewed_vs_swiped", "hold_3s", "completion"].includes(k)) {
+      if (n > 100) { err.textContent = "Percentages go from 0 to 100."; return; }
+    }
+    body[k] = ["views", "likes", "comments", "shares"].includes(k) ? Math.round(n) : n;
+  }
+  err.textContent = "";
+  try { await post(`/api/stats/posts/${form.dataset.post}`, body); toast("Numbers saved"); loadInsights(); }
+  catch (e2) { err.textContent = e2.message; }
+});
+$("#tab-insights").addEventListener("input", (e) => {
+  const err = e.target.closest("form")?.querySelector(".form-error");
+  if (err) err.textContent = "";
+});
+$("#tab-insights").addEventListener("click", async (e) => {
+  if (e.target.closest("[data-act]")?.dataset.act !== "apply") return;
+  try { const res = await post("/api/insights/apply", {}); toast(`Applied ${res.applied} change(s) - restart the studio to use them`, 6000); }
+  catch (err) { toast(err.message, 6000); }
 });
 
 // ---- accounts ----------------------------------------------------------------------------

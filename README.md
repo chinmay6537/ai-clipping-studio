@@ -16,6 +16,13 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
   AI-voice clips. Until then, YouTube is posted by hand like the other platforms.
 - **Telegram bot** (optional): new clips arrive on your phone with Approve / Reject / Hook buttons;
   due posts arrive as video + caption, and replying with the post link marks them posted.
+- **Insights + learning loop:** enter each post's numbers; see what retains best by hook type,
+  streamer, moment, length, voice and posting time; one click applies the suggested setting changes
+  (saved in `data/learned.yaml`, delete it to undo).
+- **Variety engine:** each account set has its own caption font, colours and hook box style
+  (`styles:` in `config.yaml`), with small per-clip variation so channels never look templated.
+- **Any game:** game profiles in `profiles/` (GTA 6, GTA V for testing before launch, VALORANT);
+  `--profile valorant` switches games.
 - **Meme edits:** freeze frame + impact sound on the payoff, camera shake, emoji pop, whoosh/rewind
   sounds (sounds are generated, so they are royalty-free; emoji are Noto Emoji, Apache 2.0).
 
@@ -26,8 +33,9 @@ AI critic (scores the finished clip, one automatic re-edit, safety check) -> rev
 Old video files are cleaned up automatically (every 30 minutes while watching, or
 `python -m clipstudio cleanup`); nothing a clip in review still needs is ever deleted.
 
-Guides: [docs/SETUP.md](docs/SETUP.md) (keys, first run, phone access) and
-[docs/PLAYBOOK.md](docs/PLAYBOOK.md) (launch-week routine, posting rules).
+Guides: [docs/SETUP.md](docs/SETUP.md) (keys, first run, phone access),
+[docs/PLAYBOOK.md](docs/PLAYBOOK.md) (launch-week routine, posting rules) and
+[docs/VPS.md](docs/VPS.md) (running 24/7 on an Ubuntu server with Docker or systemd + Tailscale).
 
 ## Setup (macOS)
 
@@ -80,7 +88,7 @@ so everything runs, but clip choice is much less smart.
 | Folder | What it does |
 |---|---|
 | `config.yaml` | Every setting, with comments |
-| `profiles/` | One YAML per game (hype words, moment types, categories) |
+| `profiles/` | One YAML per game (hype words, moment types, categories, hook/emoji mapping) |
 | `clipstudio/core/` | Config, SQLite, ffmpeg helpers, AI and transcription providers |
 | `clipstudio/inputs/` | Pasted links, Twitch discovery, audio-first VOD processing |
 | `clipstudio/watch/` | Rolling recorder, Twitch chat reader, per-stream watcher, the live manager |
@@ -91,6 +99,7 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, meme edits, sound effects, voiceover, the ffmpeg render |
 | `assets/emoji/` | Noto Emoji images used for emoji pops |
 | `clipstudio/qa/` | Technical checks, originality checklist, AI critic + safety check |
+| `clipstudio/analytics/` | Reports from your post stats and the learning loop |
 | `clipstudio/maintenance.py` | Disk cleanup |
 | `clipstudio/review.py` | Approve / reject / mark posted rules, shared by the dashboard and the bot |
 | `clipstudio/notify/` | Telegram bot |
@@ -98,7 +107,8 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
 | `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) and the posting scheduler |
 | `clipstudio/dashboard/` | Review dashboard (FastAPI + one plain HTML/JS page) |
-| `docs/` | Setup guide and launch-week playbook |
+| `docs/` | Setup guide, launch-week playbook, VPS guide |
+| `Dockerfile`, `docker-compose.yml`, `deploy/` | Running on a Linux server |
 | `tests/` | Unit tests + offline end-to-end test |
 | `tools/make_txt_copies.py` | Writes a `.txt` copy of every code file into `txt_copies/` |
 

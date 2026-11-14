@@ -18,6 +18,7 @@
   <button role="tab" data-tab="queue" aria-selected="false">Post queue <span class="count" id="count-queue"></span></button>
   <button role="tab" data-tab="dropped" aria-selected="false">Dropped <span class="count" id="count-dropped"></span></button>
   <button role="tab" data-tab="campaigns" aria-selected="false">Campaigns</button>
+  <button role="tab" data-tab="insights" aria-selected="false">Insights</button>
   <button role="tab" data-tab="accounts" aria-selected="false">Accounts</button>
   <button role="tab" data-tab="streams" aria-selected="false">Streams</button>
 </nav>
@@ -36,6 +37,17 @@
     <div id="queue-list" class="cards"></div>
     <h2 style="margin-top:24px">Recently posted</h2>
     <div id="posted-list" class="panel tablewrap"></div>
+  </section>
+
+  <section id="tab-insights" class="tab" hidden>
+    <div id="insight-summary" class="chips" style="margin-bottom:16px"></div>
+    <div class="panel" id="suggestions"></div>
+    <h2>Enter your numbers</h2>
+    <p class="hint">From YouTube Studio / TikTok / Instagram insights, about 2-3 days after posting. Fill in what the
+      platform shows - empty boxes are fine. Retention = average of the % boxes you fill.</p>
+    <div id="stats-list" class="cards"></div>
+    <h2 style="margin-top:24px">What works</h2>
+    <div id="reports" class="cards"></div>
   </section>
 
   <section id="tab-accounts" class="tab" hidden>

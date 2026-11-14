@@ -17,6 +17,7 @@ from ..story.cut import retime_words, source_to_clip_time, trim_back, trim_front
 from . import meme, voiceover
 from .layout import valid_box
 from .render import render_clip
+from .style import style_overrides
 
 LAYOUTS = ("blur_fill", "center_crop", "facecam_split")
 MIN_SECONDS_AFTER_TRIM = 5.0
@@ -49,6 +50,7 @@ def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | No
     plan = load_plan(data)
     campaign = briefs.get(conn, row["campaign_id"])
     cfg = ctx.cfg.with_overrides(briefs.length_overrides(campaign))
+    cfg = cfg.with_overrides(style_overrides(cfg, plan.language, clip_id))   # same look as the first render
     source_words = [Word(**w) for w in data["source_words"]]
     peak = float(data["peak_source"])
     hooks = dbmod.loads(row["hooks"], []) or []
@@ -105,7 +107,7 @@ def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | No
     if memes is not None:
         plan.memes = memes
     plan.punch_times = plan_punches(cfg, plan)
-    meme.plan_memes(cfg, plan, seed=clip_id)        # trims move the payoff, so the effects move too
+    meme.plan_memes(cfg, plan, seed=clip_id, profile=getattr(ctx, "profile", None))   # trims move the payoff
     old_path = Path(row["path"]) if row["path"] else None
     out_path = cfg.path("paths.clips", "out/clips") / f"clip_{clip_id:05d}_v{version}.mp4"
     render_clip(plan, out_path, cfg, work_dir)

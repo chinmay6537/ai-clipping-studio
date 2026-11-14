@@ -66,12 +66,21 @@ def caption_events(groups: list[list[Word]], hold: float = 0.25) -> list[Caption
     return events
 
 
-def load_font(cfg: Config, size: int) -> ImageFont.FreeTypeFont:
-    """First font from the config list that exists on this machine."""
+def load_font(cfg: Config, size: int, devanagari: bool = False) -> ImageFont.FreeTypeFont:
+    """First font from the config list that exists on this machine. Hindi in
+    Devanagari uses a Devanagari font with proper text shaping."""
+    if devanagari:
+        for path in cfg.get("edit.captions.devanagari_fonts", []) or []:
+            if Path(path).exists():
+                return ImageFont.truetype(path, size, layout_engine=ImageFont.Layout.RAQM)
     for path in cfg.get("edit.captions.fonts", []):
         if Path(path).exists():
             return ImageFont.truetype(path, size)
     return ImageFont.load_default(size)
+
+
+def needs_devanagari(texts: list[str]) -> bool:
+    return any("\u0900" <= ch <= "\u097f" for t in texts for ch in t)
 
 
 def layout_line(texts: list[str], cfg: Config) -> dict:
@@ -91,8 +100,9 @@ def layout_line(texts: list[str], cfg: Config) -> dict:
     half = min(frame_w / 2 - safe["left"], frame_w - safe["right"] - frame_w / 2)
     max_width = 2 * half - 2 * stroke
 
+    devanagari = needs_devanagari(texts)
     while True:                       # shrink until the line fits (hard guarantee)
-        font = load_font(cfg, size)
+        font = load_font(cfg, size, devanagari)
         space = font.getlength(" ")
         widths = [font.getlength(t) for t in texts]
         total = sum(widths) + space * (len(texts) - 1)

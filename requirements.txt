@@ -4,7 +4,9 @@ pillow
 anthropic
 httpx
 certifi
+indic-transliteration
 streamlink
+yt-dlp
 python-dotenv
 pytest
 edge-tts

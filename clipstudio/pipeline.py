@@ -16,12 +16,14 @@ from pathlib import Path
 from .core import db as dbmod
 from .core import ffmpeg
 from .core.config import Config, load_profile
+from .core.hinglish import prepare_caption_words
 from .core.llm import make_provider
 from .core.models import Candidate, ChatMessage, ClipPlan, Word
 from .core.transcribe import make_transcriber
 from .detect import audio_spike, chat_spike, scorer, select
 from .edit import meme, punch_in, voiceover
 from .edit.layout import choose_layout, facecam_for_channel
+from .edit.style import style_overrides
 from .edit.render import render_clip
 from .campaigns import briefs
 from .hooks import engine as hook_engine
@@ -107,10 +109,11 @@ def transcribe_candidate(ctx: Context, cand: Candidate, default_video: str) -> l
     length = ffmpeg.probe(video)["duration"]
     local_start = max(0.0, cand.start - 5 - cand.offset)
     local_end = min(length, cand.end + 2 - cand.offset)
-    if cand.offset == 0:
-        return ctx.transcriber.transcribe(video, local_start, local_end)
-    return [Word(w.start + cand.offset, w.end + cand.offset, w.text)
-            for w in ctx.transcriber.transcribe(video, local_start, local_end)]
+    raw = ctx.transcriber.transcribe(video, local_start, local_end)
+    if cand.offset:
+        raw = [Word(w.start + cand.offset, w.end + cand.offset, w.text) for w in raw]
+    # Drop Whisper hallucinations; Hindi in Devanagari -> Roman Hinglish (unless configured otherwise).
+    return prepare_caption_words(raw, ctx.cfg, ctx.provider, ctx.log)
 
 
 def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat: list[ChatMessage],
@@ -221,13 +224,15 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     clip_id = dbmod.insert(conn, "clips", moment_id=cand.db_id, duration=plan.duration, title=plan.title,
                            language=src.language, status="rendering", campaign_id=campaign.id if campaign else None)
     work_dir = work_root / f"clip_{clip_id:05d}"
+    cfg = cfg.with_overrides(style_overrides(cfg, src.language, clip_id))   # this account set's look
 
     # Hook: 3 grounded options, best one used; all 3 stored for the review screen.
     facts = {"game": ctx.profile.get("name", ""), "language": src.language, "moment_type": cand.moment_type,
              "facts": cand.signals.get("facts", []), "title": plan.title,
              "transcript": " ".join(w.text for w in cut["words"])[:1500],
              "chat_sample": [m.text[:80] for m in chat if cand.peak - 5 <= m.t <= cand.peak + 20][:20]}
-    hooks = hook_engine.hooks_for_clip(facts, cand.moment_type, src.language, provider, cfg, conn, seed=clip_id)
+    hooks = hook_engine.hooks_for_clip(facts, cand.moment_type, src.language, provider, cfg, conn, seed=clip_id,
+                                       profile=ctx.profile)
     if hooks:
         best = hooks[0]
         plan.hook_text = best.text
@@ -240,7 +245,7 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     metadata = write_metadata(facts, plan.hook_text, src.language, ctx.profile, provider, cfg)
 
     plan.punch_times = plan_punches(cfg, plan)
-    meme.plan_memes(cfg, plan, seed=clip_id)
+    meme.plan_memes(cfg, plan, seed=clip_id, profile=ctx.profile)
     out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
     render_clip(plan, out_path, cfg, work_dir)
     qa = run_qa(cfg, plan, out_path, raw_window, bool(words), campaign)

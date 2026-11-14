@@ -62,8 +62,9 @@ once; it remembers you for 30 days. The token in the link is what keeps other pe
 so don't share it.
 
 - The first clip downloads the Whisper model (~1.6 GB) - the first transcription takes a few minutes.
-- Before GTA 6 launches (Nov 19), set `twitch_category: "Grand Theft Auto V"` in `profiles/gta6.yaml`
-  to test discovery on live GTA V streams. Switch back on launch day.
+- Before GTA 6 launches (Nov 19), test on live GTA V streams with the GTA V profile:
+  `.venv/bin/python -m clipstudio --profile gta5 run`. From launch day, run without `--profile`
+  (GTA 6 is the default). Other games work the same way, e.g. `--profile valorant`.
 - Add a stream by hand: **Streams** tab -> paste the link. VODs work the same way (add a time range to
   keep downloads small).
 
@@ -117,6 +118,7 @@ YouTube's "altered or synthetic content" flag switched on.
 |---|---|
 | Disk | Each watched stream keeps ~10 minutes of video (~250 MB). Old windows, VOD downloads, rejected clips and export packs are deleted automatically (ages under `storage:` in `config.yaml`). Run `python -m clipstudio cleanup --dry-run` to see what would go. The watcher stops adding streams below 3 GB free; the dashboard header shows free space. |
 | AI critic | With a Claude key, every finished clip is scored (hook, first second, payoff, pacing, polish). Below 7/10 it is re-edited once, then dropped; anything unsafe is blocked. Both appear in the **Dropped** tab - you can send a dropped clip back to review. Each critique costs about one US cent. |
+| Hindi captions | Whisper writes Hindi speech in Devanagari; captions convert it to Roman Hinglish ("bhai kya ho gaya") using the cheap AI model, or simple rules without a key. For Devanagari captions instead, `brew install libraqm` and set `edit.captions.hindi_script: devanagari`. For good Hindi transcription keep the default large Whisper model - small models produce garbage for Hindi (the studio drops obvious hallucinations). |
 | Laptop sleep | Recording stops if the Mac sleeps. Keep it plugged in and run `caffeinate -i` in another terminal while watching. |
 | Where things are | Clips: `out/clips/`. Export packs: `out/export/<date>/`. Database: `data/studio.db`. Stream status: `data/health.json`. |
 | Logs | Everything prints in the terminal running `run`. A stream's recorder errors are in `data/buffers/<stream>/s000/recorder.log`. |

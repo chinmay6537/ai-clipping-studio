@@ -121,6 +121,13 @@ MIGRATIONS = [
     ("posts", "scheduled_at", "REAL"),
     ("posts", "status", "TEXT DEFAULT 'posted'"),   # scheduled | held | posted | skipped
     ("posts", "error", "TEXT"),                     # why an automatic upload failed (post it by hand)
+    ("posts", "likes", "INTEGER"),                  # stats you enter (or the APIs later)
+    ("posts", "comments", "INTEGER"),
+    ("posts", "shares", "INTEGER"),
+    ("posts", "hold_3s", "REAL"),                   # % still watching after 3 s (TikTok / Reels)
+    ("posts", "completion", "REAL"),                # % who watched to the end
+    ("posts", "earnings", "REAL"),                  # campaign payout for this post, USD
+    ("posts", "stats_at", "REAL"),
 ]
 
 

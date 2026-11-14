@@ -45,7 +45,8 @@ transcribe:
   # "mlx"  = local Whisper on Apple Silicon (free)
   # "groq" = Groq cloud Whisper (needs GROQ_API_KEY, about $0.04 per audio hour)
   # "file" = read words from a JSON file (tests / offline runs)
-  provider: mlx
+  # "auto" = mlx on an Apple Silicon Mac, groq anywhere else (e.g. a Linux VPS)
+  provider: auto
   mlx_model: mlx-community/whisper-large-v3-turbo
   groq_model: whisper-large-v3-turbo
 
@@ -150,6 +151,12 @@ edit:
     highlight_color: "#FFE600"  # the word being spoken
     stroke_color: "#000000"
     stroke_width: 8
+    # Hindi speech: "roman" = Hinglish in English letters, as gamers type (default);
+    # "devanagari" = Hindi script (needs libraqm: brew install libraqm / apt install libraqm0).
+    hindi_script: roman
+    devanagari_fonts:
+      - /System/Library/Fonts/Supplemental/Devanagari Sangam MN.ttc
+      - /usr/share/fonts/truetype/noto/NotoSansDevanagari-Bold.ttf
     # First font found is used. Add your own .ttf path at the top to change the look.
     fonts:
       - /System/Library/Fonts/Supplemental/Impact.ttf
@@ -282,3 +289,55 @@ telegram:
   enabled: true
   push_every_seconds: 15        # how often it checks for new clips and due posts
   notify_due_posts: true        # send the video + caption when a scheduled post is due
+
+# ---------------------------------------------------------------------
+# Learning loop (python -m clipstudio learn, or the dashboard's Insights tab)
+# ---------------------------------------------------------------------
+learning:
+  enabled: true                 # apply data/learned.yaml on top of this file at start-up
+  file: data/learned.yaml       # delete it to undo everything the loop changed
+  days: 30                      # how far back results count
+
+# ---------------------------------------------------------------------
+# Variety engine: a visual identity per account set + per-clip randomness
+# ---------------------------------------------------------------------
+styles:
+  enabled: true
+  account_sets: {en: bold, hinglish: masala}   # which preset each account set uses
+  caption_height_jitter: 50     # pixels the caption line may move up/down per clip (stays in the safe zone)
+  presets:
+    bold:                       # classic Shorts look
+      fonts: [/System/Library/Fonts/Supplemental/Impact.ttf]
+      text: "#FFFFFF"
+      stroke: "#000000"
+      highlights: ["#FFE600", "#39FF14", "#FFB000"]
+      uppercase: true
+      hook_box: "#FFFFFF"
+      hook_text: "#111111"
+    masala:                     # warm, loud colours for the Hinglish channels
+      fonts: [/System/Library/Fonts/Supplemental/Arial Black.ttf]
+      font_size: 84
+      text: "#FFFFFF"
+      stroke: "#1A0A00"
+      highlights: ["#FF9933", "#00D26A", "#FF3B6B"]
+      uppercase: true
+      hook_box: "#FFD400"
+      hook_text: "#141414"
+    condensed:                  # tall, narrow captions; dark hook box
+      fonts: [/System/Library/Fonts/Supplemental/DIN Condensed Bold.ttf]
+      font_size: 108
+      text: "#FFFFFF"
+      stroke: "#000000"
+      highlights: ["#00E5FF", "#FF4FD8"]
+      uppercase: true
+      hook_box: "#111111"
+      hook_text: "#FFFFFF"
+    clean:                      # mixed case, calmer
+      fonts: [/System/Library/Fonts/Supplemental/Trebuchet MS Bold.ttf]
+      font_size: 88
+      text: "#FFFFFF"
+      stroke: "#111111"
+      highlights: ["#7CFFCB", "#FFD166"]
+      uppercase: false
+      hook_box: "#FFFFFF"
+      hook_text: "#1B1B1B"

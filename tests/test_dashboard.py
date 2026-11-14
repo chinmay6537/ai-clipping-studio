@@ -171,3 +171,19 @@ def test_accounts_and_pausing_through_the_api(studio):
     assert client.post(f"/api/accounts/{account['id']}/resume").status_code == 200
     ok = client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["tiktok"]})
     assert ok.status_code == 200 and ok.json()["scheduled"][0]["account"] == "myclips"
+
+
+def test_stats_entry_and_insights(studio):
+    client, clip_id, _, _ = studio
+    client.post(f"/api/clips/{clip_id}/approve", json={"platforms": ["tiktok"]})
+    post_id = client.get("/api/posts?status=queue").json()[0]["id"]
+    client.post(f"/api/posts/{post_id}/posted", json={"url": "https://tiktok.com/@me/video/1"})
+    listed = client.get("/api/stats/posts").json()
+    assert [p["id"] for p in listed] == [post_id] and listed[0]["views"] is None
+    assert client.post(f"/api/stats/posts/{post_id}", json={"hold_3s": 140}).status_code == 400
+    assert client.post(f"/api/stats/posts/{post_id}", json={"views": -5}).status_code == 400
+    ok = client.post(f"/api/stats/posts/{post_id}", json={"views": 12000, "hold_3s": 72.5, "completion": 41})
+    assert ok.status_code == 200
+    data = client.get("/api/insights").json()
+    assert data["report"]["total_views"] == 12000 and data["report"]["avg_retention"] == 56.8
+    assert client.post("/api/insights/apply").status_code == 400                  # one post is not enough to learn

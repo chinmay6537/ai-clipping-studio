@@ -93,6 +93,18 @@ class PauseBody(BaseModel):
     reason: str = ""
 
 
+class StatsBody(BaseModel):
+    views: int | None = None
+    viewed_vs_swiped: float | None = None
+    avg_pct_viewed: float | None = None
+    hold_3s: float | None = None
+    completion: float | None = None
+    likes: int | None = None
+    comments: int | None = None
+    shares: int | None = None
+    earnings: float | None = None
+
+
 class InputBody(BaseModel):
     url: str
     language: str = "en"
@@ -380,6 +392,51 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
     def skip_post(post_id: int):
         review_call(review.skip_post, db(), post_id)
         return {"ok": True}
+
+    # ---- stats + insights -------------------------------------------------------------
+    @app.get("/api/stats/posts")
+    def stats_posts(days: int = 30):
+        conn = db()
+        rows = conn.execute(
+            "SELECT p.*, c.hook, c.language, c.version FROM posts p JOIN clips c ON c.id = p.clip_id "
+            "WHERE p.status = 'posted' AND COALESCE(p.posted_at, p.scheduled_at) >= ? "
+            "ORDER BY COALESCE(p.posted_at, p.scheduled_at) DESC", (time.time() - days * 86400,)).fetchall()
+        fields = ("views", "viewed_vs_swiped", "avg_pct_viewed", "hold_3s", "completion", "likes", "comments",
+                  "shares", "earnings")
+        return [{"id": r["id"], "clip_id": r["clip_id"], "platform": r["platform"], "url": r["url"],
+                 "posted_at": r["posted_at"], "hook": r["hook"], "language": r["language"],
+                 "stats_at": r["stats_at"], **{f: r[f] for f in fields}} for r in rows]
+
+    @app.post("/api/stats/posts/{post_id}")
+    def save_stats(post_id: int, body: StatsBody):
+        conn = db()
+        if not conn.execute("SELECT 1 FROM posts WHERE id = ?", (post_id,)).fetchone():
+            raise HTTPException(404, "post not found")
+        values = body.model_dump()
+        for name in ("viewed_vs_swiped", "avg_pct_viewed", "hold_3s", "completion"):
+            if values[name] is not None and not 0 <= values[name] <= 100:
+                raise HTTPException(400, f"{name.replace('_', ' ')} must be a percentage between 0 and 100")
+        for name in ("views", "likes", "comments", "shares", "earnings"):
+            if values[name] is not None and values[name] < 0:
+                raise HTTPException(400, f"{name} cannot be negative")
+        dbmod.update(conn, "posts", post_id, stats_at=time.time(), **values)
+        return {"ok": True}
+
+    @app.get("/api/insights")
+    def insights(days: int = 30):
+        from ..analytics.learn import suggest
+        from ..analytics.report import build_report
+        conn = db()
+        return {"report": build_report(conn, days), "suggestions": suggest(cfg, conn)}
+
+    @app.post("/api/insights/apply")
+    def apply_insights():
+        from ..analytics.learn import apply, suggest
+        changes = [s for s in suggest(cfg, db()) if s["key"]]
+        if not changes:
+            raise HTTPException(400, "nothing to apply yet - enter more stats first")
+        path = apply(cfg, changes)
+        return {"ok": True, "applied": len(changes), "file": str(path)}
 
     # ---- accounts -------------------------------------------------------------------
     @app.get("/api/accounts")

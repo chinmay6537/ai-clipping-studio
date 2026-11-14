@@ -10,6 +10,7 @@ account is skipped, so a channel never looks templated.
 from __future__ import annotations
 
 import random
+import re
 import sqlite3
 import time
 from dataclasses import asdict, dataclass
@@ -92,27 +93,36 @@ def recently_used(conn: sqlite3.Connection | None, account_key: str, days: float
     return {r["template_id"] for r in rows}, {r["wording"].lower() for r in rows}
 
 
-def pick_templates(library: list[dict], moment_type: str, lang: str, used_ids: set,
-                   weights: dict, rng: random.Random, count: int = 3) -> list[dict]:
+def _mentions(text: str, words: set[str]) -> bool:
+    return bool(words) and any(w in words for w in re.findall(r"[a-z]+", text.lower()))
+
+
+def pick_templates(library: list[dict], moment_type, lang: str, used_ids: set,
+                   weights: dict, rng: random.Random, count: int = 3, avoid: set[str] | None = None) -> list[dict]:
     """Chooses `count` templates, each from a different archetype.
 
     An archetype scores higher when it has a template written for this exact
     moment type, and by its learned weight (analytics will tune `weights`
     later: archetypes that retain better get picked more)."""
+    types = [moment_type] if isinstance(moment_type, str) else list(moment_type)
+    avoid = {w.lower() for w in (avoid or set())}
     by_archetype: dict[str, list[dict]] = {}
     for t in library:
-        fits = moment_type in t["moments"] or "any" in t["moments"]
-        if t["lang"] == lang and fits and t["id"] not in used_ids:
+        fits = any(m in t["moments"] for m in types) or "any" in t["moments"]
+        if t["lang"] == lang and fits and t["id"] not in used_ids and not _mentions(t["text"], avoid):
             by_archetype.setdefault(t["archetype"], []).append(t)
 
+    def is_specific(t: dict) -> bool:
+        return any(m in t["moments"] for m in types)
+
     def archetype_score(name: str) -> float:
-        specific = any(moment_type in t["moments"] for t in by_archetype[name])
+        specific = any(is_specific(t) for t in by_archetype[name])
         return float(weights.get(name, 1.0)) * (1.5 if specific else 1.0) + rng.random() * 0.2
 
     chosen = []
     for name in sorted(by_archetype, key=archetype_score, reverse=True)[:count]:
         options = by_archetype[name]
-        specific = [t for t in options if moment_type in t["moments"]]
+        specific = [t for t in options if is_specific(t)]
         chosen.append(rng.choice(specific or options))
     return chosen
 
@@ -181,16 +191,23 @@ def forget(conn: sqlite3.Connection, clip_id: int) -> None:
 
 
 def hooks_for_clip(clip_facts: dict, moment_type: str, lang: str, provider, cfg: Config,
-                   conn: sqlite3.Connection | None = None, seed: int = 0) -> list[Hook]:
+                   conn: sqlite3.Connection | None = None, seed: int = 0, profile: dict | None = None) -> list[Hook]:
     """The whole flow for one clip: rotation memory -> pick 3 -> AI fill -> best first."""
+    from ..core.config import moment_family
+
+    types = moment_family(profile, moment_type)
+    avoid = set((profile or {}).get("avoid_words", []) or [])
     used_ids, used_wordings = recently_used(conn, lang, float(cfg.get("hooks.rotation_days", 14)))
     rng = random.Random(seed)
     library = load_library(cfg)
-    templates = pick_templates(library, moment_type, lang, used_ids,
-                               cfg.get("hooks.archetype_weights", {}) or {}, rng,
-                               int(cfg.get("hooks.options", 3)))
+    weights = cfg.get("hooks.archetype_weights", {}) or {}
+    if isinstance(weights.get(lang), dict):          # learned weights are kept per language
+        weights = weights[lang]
+    weights = {k: v for k, v in weights.items() if not isinstance(v, dict)}
+    templates = pick_templates(library, types, lang, used_ids, weights, rng,
+                               int(cfg.get("hooks.options", 3)), avoid)
     if not templates:                     # everything was used recently: allow repeats rather than no hook
-        templates = pick_templates(library, moment_type, lang, set(), {}, rng, int(cfg.get("hooks.options", 3)))
+        templates = pick_templates(library, types, lang, set(), {}, rng, int(cfg.get("hooks.options", 3)), avoid)
     return write_hooks(templates, clip_facts, provider, cfg, used_wordings)
 
 

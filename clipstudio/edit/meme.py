@@ -36,7 +36,7 @@ def clear(plan: ClipPlan) -> None:
     plan.freeze_at, plan.freeze_seconds = None, 0.0
 
 
-def plan_memes(cfg: Config, plan: ClipPlan, seed: int = 0) -> None:
+def plan_memes(cfg: Config, plan: ClipPlan, seed: int = 0, profile: dict | None = None) -> None:
     """Decides the meme edits for a clip (in place). Called again after every
     quick fix, because trims move the payoff."""
     clear(plan)
@@ -48,15 +48,18 @@ def plan_memes(cfg: Config, plan: ClipPlan, seed: int = 0) -> None:
     freeze_types = cfg.get("edit.meme.freeze_moments", list(EMOJI_FOR)) or []
     near_end = peak > plan.duration - 0.8                # no room to hold after the payoff
 
-    if plan.moment_type in freeze_types and peak > 1.5 and not near_end:
+    from ..core.config import moment_family
+    family = moment_family(profile, plan.moment_type)
+    if any(t in freeze_types for t in family) and peak > 1.5 and not near_end:
         plan.freeze_at = round(peak, 3)
         plan.freeze_seconds = float(cfg.get("edit.meme.freeze_seconds", 0.6))
     if cfg.get("edit.meme.shake", True) and peak > 1.0:
         plan.shake_times = [round(peak + (plan.freeze_seconds if plan.freeze_at is not None else 0.0), 3)]
 
     if cfg.get("edit.meme.emoji", True):
-        options = [e for e in EMOJI_FOR.get(plan.moment_type, ["flushed"])
-                   if (cfg.root / "assets" / "emoji" / f"{e}.png").exists()]
+        choices = ((profile or {}).get("emoji_map", {}) or {}).get(plan.moment_type) \
+            or next((EMOJI_FOR[t] for t in family if t in EMOJI_FOR), ["flushed"])
+        options = [e for e in choices if (cfg.root / "assets" / "emoji" / f"{e}.png").exists()]
         if options and peak > 1.0:
             # Exactly on the payoff: with a freeze frame it pops while the picture holds.
             plan.emoji = {"name": rng.choice(options), "t": round(peak, 3), "seconds": 1.3,

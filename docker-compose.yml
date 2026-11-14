@@ -1,0 +1,18 @@
+# docker compose up -d --build      start (and restart after a reboot)
+# docker compose logs -f            watch what it is doing
+# docker compose down               stop
+services:
+  studio:
+    build: .
+    image: clipstudio
+    restart: unless-stopped
+    env_file: .env
+    volumes:
+      - ./data:/app/data            # database, buffers, windows, tokens - survives rebuilds
+      - ./out:/app/out              # finished clips and export packs
+      - ./config.yaml:/app/config.yaml:ro
+      - ./profiles:/app/profiles:ro
+    ports:
+      # Only reachable from the server itself; open it to your phone through Tailscale (docs/VPS.md).
+      - "127.0.0.1:8765:8765"
+    stop_grace_period: 30s          # lets recorders and renders shut down cleanly
