@@ -20,7 +20,7 @@ zero rejected campaign submissions and zero account warnings.
 | Time (IST) | What |
 |---|---|
 | Morning | Start `python -m clipstudio run` (and `caffeinate -i`). Check the **Streams** tab: streams recording, chat connected. |
-| Every 1-2 hours | Review the queue on your phone. Watch each clip once. Approve only clips you would watch to the end yourself. |
+| Every 1-2 hours | Review the queue on your phone (dashboard, or the Telegram bot's buttons). Watch each clip once. Approve only clips you would watch to the end yourself. |
 | When approving | Switch hooks (1-3) if the first one doesn't fit; use Quick fix to cut a slow start. Reject with a reason (it trains the system). |
 | Evening (Hindi set) | Post Hinglish clips 7-11 pm IST. |
 | Late night / early morning (English set) | Post English clips for US/UK evenings (roughly 11 pm - 7 am IST). |

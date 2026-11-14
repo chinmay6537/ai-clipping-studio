@@ -26,11 +26,11 @@ from ..campaigns import briefs
 from ..core import db as dbmod
 from ..core.config import Config
 from ..edit.quickfix import FixError, apply_fix
-from ..hooks import engine as hook_engine
 from ..inputs.urls import parse_url
 from ..inputs.vod import parse_clock
-from ..publish import export_pack, scheduler
-from ..writer.metadata import PLATFORMS, platform_texts
+from .. import review
+from ..publish import scheduler
+from ..writer.metadata import PLATFORMS
 
 STATIC = Path(__file__).parent / "static"
 REJECT_REASONS = ["boring / no payoff", "wrong moment or cut", "hook doesn't fit", "bad edit or audio",
@@ -161,6 +161,13 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         return (STATIC / "index.html").read_text(encoding="utf-8")
 
     # ---- helpers ----------------------------------------------------------------
+    def review_call(fn, *args):
+        """Runs a shared review action; its rule violations become HTTP errors."""
+        try:
+            return fn(*args)
+        except review.ReviewError as e:
+            raise HTTPException(404 if e.not_found else 400, str(e))
+
     def clip_row(conn, clip_id: int):
         row = conn.execute("SELECT * FROM clips WHERE id = ?", (clip_id,)).fetchone()
         if row is None:
@@ -281,49 +288,15 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         row = clip_row(conn, clip_id)
         chosen = [p for p in platforms.split(",") if p] or dbmod.loads(row["platforms"], []) or \
             list(cfg.get("publish.platforms", list(PLATFORMS)))
-        return build_texts(conn, row, chosen)
-
-    def build_texts(conn, row, chosen: list[str]) -> dict:
-        plan = dbmod.loads(row["plan"], {}) or {}
-        return platform_texts(dbmod.loads(row["metadata"], {}) or {}, chosen, plan.get("credit", ""),
-                              bool(plan.get("voice_path")), row["language"], cfg, briefs.get(conn, row["campaign_id"]))
+        return review.build_texts(conn, cfg, row, chosen)
 
     @app.post("/api/clips/{clip_id}/approve")
     def approve(clip_id: int, body: ApproveBody):
-        conn = db()
-        row = clip_row(conn, clip_id)
-        if row["status"] not in ("review",):
-            raise HTTPException(400, f"clip is '{row['status']}', only clips waiting for review can be approved")
-        chosen = [p for p in body.platforms if p in PLATFORMS]
-        if not chosen:
-            raise HTTPException(400, "pick at least one platform")
-        campaign = briefs.get(conn, row["campaign_id"])
-        plan = dbmod.loads(row["plan"], {}) or {}
-        platform_text = build_texts(conn, row, chosen)
-        teaser = float(cfg.get("story.cold_open_seconds", 1.0)) if plan.get("cold_open") else 0.0
-        problems = briefs.problems(campaign, (row["duration"] or 0) - teaser, chosen, platform_text)
-        if problems:
-            raise HTTPException(400, "campaign rules: " + "; ".join(problems))
-        # The scheduler enforces caps, spacing, warm-up and paused accounts.
-        scheduled, schedule_problems = scheduler.schedule_clip(conn, cfg, clip_id, row["language"], chosen)
-        if not scheduled:
-            raise HTTPException(400, "nothing could be scheduled: " + "; ".join(schedule_problems))
-        clip = {"id": row["id"], "path": row["path"], "language": row["language"], "voice": bool(plan.get("voice_path"))}
-        posted_to = [p["platform"] for p in scheduled]
-        platform_text = {p: t for p, t in platform_text.items() if p in posted_to}
-        zip_path = export_pack.build(cfg, clip, platform_text, campaign)
-        meta = dbmod.loads(row["metadata"], {}) or {}
-        meta["texts"] = platform_text
-        dbmod.update(conn, "clips", clip_id, status="approved", platforms=posted_to, approved_at=time.time(),
-                     export_path=str(zip_path), metadata=meta)
-        return {"ok": True, "scheduled": scheduled, "problems": schedule_problems, "texts": platform_text}
+        return review_call(review.approve_clip, db(), cfg, clip_id, body.platforms)
 
     @app.post("/api/clips/{clip_id}/reject")
     def reject(clip_id: int, body: RejectBody):
-        conn = db()
-        clip_row(conn, clip_id)
-        dbmod.update(conn, "clips", clip_id, status="rejected", reject_reason=body.reason[:200])
-        hook_engine.forget(conn, clip_id)               # its hook never reached an audience: free it again
+        review_call(review.reject_clip, db(), clip_id, body.reason)
         return {"ok": True}
 
     @app.post("/api/clips/{clip_id}/restore")
@@ -396,28 +369,14 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
                                 "ORDER BY COALESCE(posted_at, scheduled_at) DESC LIMIT ?", (limit,)).fetchall()
         return [post_json(conn, r) for r in rows]
 
-    def post_row(conn, post_id: int):
-        row = conn.execute("SELECT * FROM posts WHERE id = ?", (post_id,)).fetchone()
-        if row is None:
-            raise HTTPException(404, "post not found")
-        return row
-
     @app.post("/api/posts/{post_id}/posted")
     def mark_posted(post_id: int, body: PostedBody):
-        conn = db()
-        row = post_row(conn, post_id)
-        if not body.url.startswith(("http://", "https://")):
-            raise HTTPException(400, "paste the full post link (https://...)")
-        dbmod.update(conn, "posts", post_id, status="posted", url=body.url.strip(), posted_at=time.time())
-        scheduler.finish_clip_if_done(conn, row["clip_id"])
+        review_call(review.mark_posted, db(), post_id, body.url)
         return {"ok": True}
 
     @app.post("/api/posts/{post_id}/skip")
     def skip_post(post_id: int):
-        conn = db()
-        row = post_row(conn, post_id)
-        dbmod.update(conn, "posts", post_id, status="skipped")
-        scheduler.finish_clip_if_done(conn, row["clip_id"])
+        review_call(review.skip_post, db(), post_id)
         return {"ok": True}
 
     # ---- accounts -------------------------------------------------------------------

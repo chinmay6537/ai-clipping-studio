@@ -11,6 +11,8 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
 - **Scheduler:** approving gives each platform a posting slot that respects daily caps, spacing,
   best posting windows, warm-up for new accounts and paused accounts (the **Post queue** tab).
+- **Telegram bot** (optional): new clips arrive on your phone with Approve / Reject / Hook buttons;
+  due posts arrive as video + caption, and replying with the post link marks them posted.
 - **Meme edits:** freeze frame + impact sound on the payoff, camera shake, emoji pop, whoosh/rewind
   sounds (sounds are generated, so they are royalty-free; emoji are Noto Emoji, Apache 2.0).
 
@@ -81,12 +83,14 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/watch/` | Rolling recorder, Twitch chat reader, per-stream watcher, the live manager |
 | `clipstudio/detect/` | Chat spikes, audio spikes, viewer clips, candidate scoring, two-pass AI selection |
 | `clipstudio/story/` | Retention cut: dead-air removal, no tail, payoff timing, cold open |
-| `hooks/library.yaml` | 100 hook templates (English + Hinglish) |
+| `hooks/library.yaml` | 309 hook templates (English + Hinglish) |
 | `clipstudio/hooks/` | Picks 3 archetypes per clip, AI fills them from clip facts, rotation memory |
 | `clipstudio/edit/` | Captions and hook box (Pillow), layouts, punch-ins, meme edits, sound effects, voiceover, the ffmpeg render |
 | `assets/emoji/` | Noto Emoji images used for emoji pops |
 | `clipstudio/qa/` | Technical checks, originality checklist, AI critic + safety check |
 | `clipstudio/maintenance.py` | Disk cleanup |
+| `clipstudio/review.py` | Approve / reject / mark posted rules, shared by the dashboard and the bot |
+| `clipstudio/notify/` | Telegram bot |
 | `clipstudio/writer/` | Title, caption, hashtags, pinned question; final text per platform |
 | `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
 | `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) and the posting scheduler |

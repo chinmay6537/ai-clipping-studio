@@ -62,6 +62,13 @@ CREATE TABLE IF NOT EXISTS inputs (   -- links pasted in the CLI / dashboard, pi
     note TEXT,
     created_at REAL
 );
+CREATE TABLE IF NOT EXISTS telegram_sent (  -- what the Telegram bot already sent (no duplicates)
+    id INTEGER PRIMARY KEY,
+    kind TEXT,                        -- clip | post
+    ref_id INTEGER, version INTEGER DEFAULT 1,
+    chat_id INTEGER, message_id INTEGER,
+    created_at REAL
+);
 CREATE TABLE IF NOT EXISTS channel_layout (  -- remembered facecam position per channel
     channel TEXT PRIMARY KEY,
     facecam TEXT,                     -- JSON {x, y, w, h} as fractions of the frame, or null

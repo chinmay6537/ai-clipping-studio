@@ -268,3 +268,11 @@ dashboard:
   port: 8765
   # A secret token protects the dashboard on your network. If DASHBOARD_TOKEN
   # is not set in .env, one is generated once and saved in data/dashboard_token.
+
+# ---------------------------------------------------------------------
+# Telegram bot (needs TELEGRAM_BOT_TOKEN in .env; pair with /start <dashboard token>)
+# ---------------------------------------------------------------------
+telegram:
+  enabled: true
+  push_every_seconds: 15        # how often it checks for new clips and due posts
+  notify_due_posts: true        # send the video + caption when a scheduled post is due

@@ -50,6 +50,8 @@ def main() -> None:
     run.add_argument("--no-discover", action="store_true")
     run.add_argument("--port", type=int)
 
+    sub.add_parser("telegram", help="run only the Telegram bot (needs TELEGRAM_BOT_TOKEN)")
+
     clean = sub.add_parser("cleanup", help="delete old video files the studio no longer needs")
     clean.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
 
@@ -119,10 +121,30 @@ def main() -> None:
             else:
                 print(f"not a live stream link (add VODs from the dashboard): {url}")
         threading.Thread(target=manager.run, daemon=True, name="watcher").start()
+        from .notify.telegram import start_bot
+        bot = start_bot(cfg)
+        if bot:
+            print("Telegram bot running")
         try:
             serve(cfg, None, args.port)            # blocks until Ctrl+C
         finally:
             manager.shutdown()
+            if bot:
+                bot.stop()
+
+    elif args.command == "telegram":
+        import os
+
+        from .notify.telegram import TelegramAPI, TelegramBot
+
+        token = os.environ.get("TELEGRAM_BOT_TOKEN", "").strip()
+        if not token:
+            raise SystemExit("Set TELEGRAM_BOT_TOKEN in .env first (create a bot with @BotFather).")
+        print("Telegram bot running - press Ctrl+C to stop")
+        try:
+            TelegramBot(cfg, TelegramAPI(token)).run()
+        except KeyboardInterrupt:
+            pass
 
     elif args.command == "cleanup":
         from .maintenance import cleanup, disk_free_gb

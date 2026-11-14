@@ -74,7 +74,19 @@ Tick "brand-new account" for fresh accounts: they get 1 post a day for the first
 ever warns or limits an account, press **Pause** right away: its scheduled posts are held, and new
 approvals skip it until you resume (held posts then get new times).
 
-## 7. Things to know
+## 7. Optional: Telegram bot (review and post from your phone)
+
+1. In Telegram, open **@BotFather**, send `/newbot`, pick a name and a username ending in `bot`.
+2. Copy the token it gives you into `.env` after `TELEGRAM_BOT_TOKEN=`.
+3. Start the studio (`run`). Open your new bot in Telegram and send:
+   `/start <dashboard token>` - the token is the part after `?token=` in the dashboard link.
+4. Done: new clips arrive as videos with **Approve / Reject / Hook 1-3** buttons. When a post is due you
+   get the video (save it to your gallery) plus the caption; reply to that message with the post link
+   once it is live. `/queue` shows what is waiting.
+
+The bot only answers the chat that paired with the dashboard token and ignores everyone else.
+
+## 8. Things to know
 
 | | |
 |---|---|

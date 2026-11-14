@@ -1,5 +1,5 @@
 # =====================================================================
-# Hook library: 100 templates (English + Hinglish), Phase 1.
+# Hook library: 309 templates (154 English + 155 Hinglish), 11 archetypes.
 #
 # Each template is a PATTERN. For every clip the hook engine picks the 3
 # best-fitting archetypes, and the AI fills one template from each using
@@ -140,3 +140,214 @@ templates:
   - {id: rc_hi_2, archetype: reaction, lang: hinglish, text: "Bhai ka reaction dekhna end mein", moments: [funny_reaction, rage, discovery_or_easter_egg], intensity: 1}
   - {id: rc_hi_3, archetype: reaction, lang: hinglish, text: "Bhai ne poori police ko chakma de diya", moments: [police_chase, heist_win, stunt], intensity: 3}
   - {id: rc_hi_4, archetype: reaction, lang: hinglish, text: "Chat ko pehle hi pata chal gaya tha", moments: [funny_reaction, npc_chaos, heist_fail, crash_or_explosion], intensity: 2}
+
+  # ==== batch 2 (added by tools/hooks_extra.py) ====
+  - {id: ww_en_7, archetype: watch_what, lang: en, text: "Watch the moment {subject} realises", moments: [heist_fail, crash_or_explosion, funny_reaction], intensity: 2}
+  - {id: ww_en_8, archetype: watch_what, lang: en, text: "Watch closely at {number} seconds", moments: [glitch_or_bug, discovery_or_easter_egg, npc_chaos], intensity: 1}
+  - {id: ww_en_9, archetype: watch_what, lang: en, text: "Watch {subject} try to {action}", moments: [any], intensity: 2}
+  - {id: ww_en_10, archetype: watch_what, lang: en, text: "Watch this {game} plan fall apart", moments: [heist_fail, crash_or_explosion, police_chase], intensity: 2}
+  - {id: ww_en_11, archetype: watch_what, lang: en, text: "Watch the background, not {subject}", moments: [npc_chaos, glitch_or_bug, discovery_or_easter_egg], intensity: 1}
+  - {id: ww_en_12, archetype: watch_what, lang: en, text: "Just watch what {thing} does", moments: [npc_chaos, glitch_or_bug], intensity: 1}
+  - {id: ww_en_13, archetype: watch_what, lang: en, text: "Watch how {subject} gets out of this", moments: [police_chase, stunt, heist_win], intensity: 2}
+  - {id: ww_en_14, archetype: watch_what, lang: en, text: "Watch {subject}'s face when it happens", moments: [funny_reaction, rage, discovery_or_easter_egg], intensity: 2}
+  - {id: ww_hi_4, archetype: watch_what, lang: hinglish, text: "Dekho {subject} ne kya kiya", moments: [any], intensity: 2}
+  - {id: ww_hi_5, archetype: watch_what, lang: hinglish, text: "{number} second pe dhyan dena", moments: [glitch_or_bug, discovery_or_easter_egg, npc_chaos], intensity: 1}
+  - {id: ww_hi_6, archetype: watch_what, lang: hinglish, text: "Dekho yeh plan kaise fail hua", moments: [heist_fail, crash_or_explosion, police_chase], intensity: 2}
+  - {id: ww_hi_7, archetype: watch_what, lang: hinglish, text: "Peeche dekho, bhai ko nahi", moments: [npc_chaos, glitch_or_bug, discovery_or_easter_egg], intensity: 1}
+  - {id: ww_hi_8, archetype: watch_what, lang: hinglish, text: "Dekho bhai kaise bach ke nikla", moments: [police_chase, stunt, heist_win], intensity: 2}
+  - {id: ww_hi_9, archetype: watch_what, lang: hinglish, text: "Bhai ka face dekhna end mein", moments: [funny_reaction, rage, discovery_or_easter_egg], intensity: 2}
+  - {id: ww_hi_10, archetype: watch_what, lang: hinglish, text: "Dekho {thing} ne kya kar diya", moments: [npc_chaos, glitch_or_bug, crash_or_explosion], intensity: 2}
+  - {id: ww_hi_11, archetype: watch_what, lang: hinglish, text: "Bas dekhte raho, maza aayega", moments: [any], intensity: 1}
+  - {id: ww_hi_12, archetype: watch_what, lang: hinglish, text: "Dekho {game} mein bhai ka jugaad", moments: [stunt, heist_win, discovery_or_easter_egg], intensity: 2}
+  - {id: ww_hi_13, archetype: watch_what, lang: hinglish, text: "Dhyan se dekho kya hota hai", moments: [any], intensity: 1}
+  - {id: ww_hi_14, archetype: watch_what, lang: hinglish, text: "Dekho jab bhai {action}", moments: [any], intensity: 2}
+  - {id: q_en_7, archetype: question, lang: en, text: "Could you have escaped this?", moments: [police_chase, heist_fail, crash_or_explosion], intensity: 2}
+  - {id: q_en_8, archetype: question, lang: en, text: "What would you have done here?", moments: [any], intensity: 1}
+  - {id: q_en_9, archetype: question, lang: en, text: "Did {subject} deserve that?", moments: [heist_fail, rage, crash_or_explosion], intensity: 2}
+  - {id: q_en_10, archetype: question, lang: en, text: "Is {game} too realistic now?", moments: [npc_chaos, police_chase, glitch_or_bug], intensity: 2}
+  - {id: q_en_11, archetype: question, lang: en, text: "Who else would have panicked?", moments: [police_chase, heist_fail, funny_reaction], intensity: 1}
+  - {id: q_en_12, archetype: question, lang: en, text: "Lucky or skilled? You decide", moments: [stunt, heist_win, police_chase], intensity: 2}
+  - {id: q_en_13, archetype: question, lang: en, text: "Why does this keep happening in {game}?", moments: [glitch_or_bug, npc_chaos, rage], intensity: 2}
+  - {id: q_en_14, archetype: question, lang: en, text: "How did nobody see that coming?", moments: [crash_or_explosion, heist_fail, npc_chaos], intensity: 2}
+  - {id: q_hi_4, archetype: question, lang: hinglish, text: "Tum yahan se nikal paate?", moments: [police_chase, heist_fail, crash_or_explosion], intensity: 2}
+  - {id: q_hi_5, archetype: question, lang: hinglish, text: "Galti kiski thi, batao?", moments: [crash_or_explosion, npc_chaos, rage], intensity: 1}
+  - {id: q_hi_6, archetype: question, lang: hinglish, text: "Luck tha ya skill?", moments: [stunt, heist_win, police_chase], intensity: 2}
+  - {id: q_hi_7, archetype: question, lang: hinglish, text: "{game} itna real kaise hai?", moments: [npc_chaos, police_chase, glitch_or_bug], intensity: 2}
+  - {id: q_hi_8, archetype: question, lang: hinglish, text: "Kisi ne yeh socha tha?", moments: [crash_or_explosion, heist_fail, npc_chaos], intensity: 2}
+  - {id: q_hi_9, archetype: question, lang: hinglish, text: "Bhai ko yeh milna chahiye tha?", moments: [heist_fail, rage, crash_or_explosion], intensity: 2}
+  - {id: q_hi_10, archetype: question, lang: hinglish, text: "Tum hote toh panic karte?", moments: [police_chase, heist_fail, funny_reaction], intensity: 1}
+  - {id: q_hi_11, archetype: question, lang: hinglish, text: "Yeh {game} mein kyun hota hai?", moments: [glitch_or_bug, npc_chaos, rage], intensity: 2}
+  - {id: q_hi_12, archetype: question, lang: hinglish, text: "Aisa tumhare saath bhi hua hai?", moments: [any], intensity: 1}
+  - {id: q_hi_13, archetype: question, lang: hinglish, text: "Bhai ne sahi kiya ya galat?", moments: [any], intensity: 1}
+  - {id: q_hi_14, archetype: question, lang: hinglish, text: "Iska koi logic hai kya?", moments: [glitch_or_bug, npc_chaos, funny_reaction], intensity: 2}
+  - {id: ch_en_7, archetype: challenge, lang: en, text: "Bet you won't see this coming", moments: [crash_or_explosion, npc_chaos, glitch_or_bug], intensity: 2}
+  - {id: ch_en_8, archetype: challenge, lang: en, text: "Try to guess what happens next", moments: [any], intensity: 1}
+  - {id: ch_en_9, archetype: challenge, lang: en, text: "Pause at the right second if you can", moments: [glitch_or_bug, discovery_or_easter_egg, stunt], intensity: 2}
+  - {id: ch_en_10, archetype: challenge, lang: en, text: "Nobody guesses the ending", moments: [any], intensity: 2}
+  - {id: ch_en_11, archetype: challenge, lang: en, text: "Can you spot {thing} first?", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: ch_en_12, archetype: challenge, lang: en, text: "Rate this escape from 1 to 10", moments: [police_chase, stunt, heist_win], intensity: 1}
+  - {id: ch_en_13, archetype: challenge, lang: en, text: "Guess how many seconds {subject} survives", moments: [police_chase, heist_fail, crash_or_explosion], intensity: 2}
+  - {id: ch_en_14, archetype: challenge, lang: en, text: "Watch till the end, I dare you", moments: [any], intensity: 2}
+  - {id: ch_hi_4, archetype: challenge, lang: hinglish, text: "Ending guess karke dikhao", moments: [any], intensity: 2}
+  - {id: ch_hi_5, archetype: challenge, lang: hinglish, text: "Koi guess nahi kar payega", moments: [any], intensity: 2}
+  - {id: ch_hi_6, archetype: challenge, lang: hinglish, text: "Pehle {thing} dhoondh ke dikhao", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: ch_hi_7, archetype: challenge, lang: hinglish, text: "1 se 10 mein kitna doge?", moments: [police_chase, stunt, heist_win], intensity: 1}
+  - {id: ch_hi_8, archetype: challenge, lang: hinglish, text: "Bhai kitne second tikega?", moments: [police_chase, heist_fail, crash_or_explosion], intensity: 2}
+  - {id: ch_hi_9, archetype: challenge, lang: hinglish, text: "End tak dekh ke dikhao", moments: [any], intensity: 2}
+  - {id: ch_hi_10, archetype: challenge, lang: hinglish, text: "Bina hase dekh ke dikhao", moments: [funny_reaction, npc_chaos, glitch_or_bug], intensity: 2}
+  - {id: ch_hi_11, archetype: challenge, lang: hinglish, text: "Sahi second pe pause karo", moments: [glitch_or_bug, discovery_or_easter_egg, stunt], intensity: 2}
+  - {id: ch_hi_12, archetype: challenge, lang: hinglish, text: "Socho aage kya hoga", moments: [any], intensity: 1}
+  - {id: ch_hi_13, archetype: challenge, lang: hinglish, text: "Shart lagao, bhai bachega?", moments: [police_chase, stunt, heist_fail], intensity: 2}
+  - {id: ch_hi_14, archetype: challenge, lang: hinglish, text: "Galti pakdo bhai se pehle", moments: [heist_fail, crash_or_explosion], intensity: 1}
+  - {id: st_en_7, archetype: stakes, lang: en, text: "{number} stars and one way out", moments: [police_chase], intensity: 3}
+  - {id: st_en_8, archetype: stakes, lang: en, text: "One wrong turn ends everything", moments: [police_chase, stunt, heist_fail], intensity: 3}
+  - {id: st_en_9, archetype: stakes, lang: en, text: "The whole heist depends on {subject}", moments: [heist_fail, heist_win], intensity: 2}
+  - {id: st_en_10, archetype: stakes, lang: en, text: "{subject} cannot afford to miss this", moments: [stunt, heist_win, heist_fail], intensity: 2}
+  - {id: st_en_11, archetype: stakes, lang: en, text: "No respawn would save this", moments: [crash_or_explosion, heist_fail, stunt], intensity: 2}
+  - {id: st_en_12, archetype: stakes, lang: en, text: "Hours of grinding on the line", moments: [heist_fail, rage, heist_win], intensity: 2}
+  - {id: st_en_13, archetype: stakes, lang: en, text: "All or nothing for {subject}", moments: [heist_win, heist_fail, stunt], intensity: 3}
+  - {id: st_en_14, archetype: stakes, lang: en, text: "This is the last chance", moments: [any], intensity: 2}
+  - {id: st_hi_4, archetype: stakes, lang: hinglish, text: "Ek galat turn aur game over", moments: [police_chase, stunt, heist_fail], intensity: 3}
+  - {id: st_hi_5, archetype: stakes, lang: hinglish, text: "Poora heist bhai pe tika hai", moments: [heist_fail, heist_win], intensity: 2}
+  - {id: st_hi_6, archetype: stakes, lang: hinglish, text: "Ab ya kabhi nahi", moments: [any], intensity: 3}
+  - {id: st_hi_7, archetype: stakes, lang: hinglish, text: "Ghanton ki mehnat daav pe hai", moments: [heist_fail, rage, heist_win], intensity: 2}
+  - {id: st_hi_8, archetype: stakes, lang: hinglish, text: "{number} star aur ek hi rasta", moments: [police_chase], intensity: 3}
+  - {id: st_hi_9, archetype: stakes, lang: hinglish, text: "Bas ek mauka bacha hai", moments: [any], intensity: 2}
+  - {id: st_hi_10, archetype: stakes, lang: hinglish, text: "Yahan miss kiya toh khatam", moments: [stunt, heist_win, heist_fail], intensity: 2}
+  - {id: st_hi_11, archetype: stakes, lang: hinglish, text: "Sab kuch ya kuch nahi", moments: [heist_win, heist_fail, stunt], intensity: 3}
+  - {id: st_hi_12, archetype: stakes, lang: hinglish, text: "Simple kaam tha, phir bhi...", moments: [heist_fail, crash_or_explosion, rage], intensity: 1}
+  - {id: st_hi_13, archetype: stakes, lang: hinglish, text: "Bhai ki saari kamai daav pe", moments: [heist_fail, heist_win, rage], intensity: 2}
+  - {id: st_hi_14, archetype: stakes, lang: hinglish, text: "Police peeche, raasta band", moments: [police_chase], intensity: 3}
+  - {id: db_en_7, archetype: disbelief, lang: en, text: "I can't believe this actually worked", moments: [stunt, heist_win, glitch_or_bug], intensity: 2}
+  - {id: db_en_8, archetype: disbelief, lang: en, text: "{game} did NOT just do that", moments: [glitch_or_bug, npc_chaos, crash_or_explosion], intensity: 3}
+  - {id: db_en_9, archetype: disbelief, lang: en, text: "This has to be a bug", moments: [glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: db_en_10, archetype: disbelief, lang: en, text: "Physics left the chat", moments: [glitch_or_bug, crash_or_explosion, stunt], intensity: 2}
+  - {id: db_en_11, archetype: disbelief, lang: en, text: "Rockstar did not plan for this", moments: [glitch_or_bug, stunt, npc_chaos], intensity: 2}
+  - {id: db_en_12, archetype: disbelief, lang: en, text: "{subject} should not have survived that", moments: [crash_or_explosion, police_chase, stunt], intensity: 3}
+  - {id: db_en_13, archetype: disbelief, lang: en, text: "Wait, how did that work?", moments: [stunt, glitch_or_bug, heist_win], intensity: 2}
+  - {id: db_en_14, archetype: disbelief, lang: en, text: "The odds of this are insane", moments: [stunt, heist_win, crash_or_explosion], intensity: 2}
+  - {id: db_hi_4, archetype: disbelief, lang: hinglish, text: "Yeh sach mein ho gaya?", moments: [stunt, heist_win, glitch_or_bug], intensity: 2}
+  - {id: db_hi_5, archetype: disbelief, lang: hinglish, text: "{game} ne yeh kya kar diya", moments: [glitch_or_bug, npc_chaos, crash_or_explosion], intensity: 3}
+  - {id: db_hi_6, archetype: disbelief, lang: hinglish, text: "Pakka yeh bug hai", moments: [glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: db_hi_7, archetype: disbelief, lang: hinglish, text: "Physics ne chhutti le li", moments: [glitch_or_bug, crash_or_explosion, stunt], intensity: 2}
+  - {id: db_hi_8, archetype: disbelief, lang: hinglish, text: "Bhai zinda kaise bach gaya?", moments: [crash_or_explosion, police_chase, stunt], intensity: 3}
+  - {id: db_hi_9, archetype: disbelief, lang: hinglish, text: "Ruko, yeh kaise hua?", moments: [stunt, glitch_or_bug, heist_win], intensity: 2}
+  - {id: db_hi_10, archetype: disbelief, lang: hinglish, text: "Aisa luck kisi ka nahi hota", moments: [stunt, heist_win, crash_or_explosion], intensity: 2}
+  - {id: db_hi_11, archetype: disbelief, lang: hinglish, text: "Rockstar ne yeh socha bhi nahi hoga", moments: [glitch_or_bug, stunt, npc_chaos], intensity: 2}
+  - {id: db_hi_12, archetype: disbelief, lang: hinglish, text: "Aankhon pe yakeen nahi hua", moments: [any], intensity: 2}
+  - {id: db_hi_13, archetype: disbelief, lang: hinglish, text: "Bhai ne impossible kar diya", moments: [stunt, heist_win], intensity: 3}
+  - {id: db_hi_14, archetype: disbelief, lang: hinglish, text: "Yeh scene script nahi tha", moments: [npc_chaos, glitch_or_bug, crash_or_explosion], intensity: 2}
+  - {id: cd_en_7, archetype: countdown, lang: en, text: "Keep watching, it gets worse", moments: [heist_fail, crash_or_explosion, police_chase], intensity: 2}
+  - {id: cd_en_8, archetype: countdown, lang: en, text: "The last {number} seconds are everything", moments: [any], intensity: 2}
+  - {id: cd_en_9, archetype: countdown, lang: en, text: "Everything changes in {number} seconds", moments: [any], intensity: 2}
+  - {id: cd_en_10, archetype: countdown, lang: en, text: "Don't skip the ending", moments: [any], intensity: 1}
+  - {id: cd_en_11, archetype: countdown, lang: en, text: "It goes wrong right... about... now", moments: [heist_fail, crash_or_explosion], intensity: 2}
+  - {id: cd_en_12, archetype: countdown, lang: en, text: "Give it {number} seconds", moments: [any], intensity: 1}
+  - {id: cd_en_13, archetype: countdown, lang: en, text: "Wait for the final turn", moments: [police_chase, stunt], intensity: 2}
+  - {id: cd_en_14, archetype: countdown, lang: en, text: "The ending is the best part", moments: [any], intensity: 1}
+  - {id: cd_hi_4, archetype: countdown, lang: hinglish, text: "End mat chhodna", moments: [any], intensity: 1}
+  - {id: cd_hi_5, archetype: countdown, lang: hinglish, text: "Aakhri {number} second sabse best", moments: [any], intensity: 2}
+  - {id: cd_hi_6, archetype: countdown, lang: hinglish, text: "{number} second mein sab badal gaya", moments: [any], intensity: 2}
+  - {id: cd_hi_7, archetype: countdown, lang: hinglish, text: "Dekhte raho, aur bura hoga", moments: [heist_fail, crash_or_explosion, police_chase], intensity: 2}
+  - {id: cd_hi_8, archetype: countdown, lang: hinglish, text: "Bas {number} second ruko", moments: [any], intensity: 1}
+  - {id: cd_hi_9, archetype: countdown, lang: hinglish, text: "Aakhri turn ka wait karo", moments: [police_chase, stunt], intensity: 2}
+  - {id: cd_hi_10, archetype: countdown, lang: hinglish, text: "Ending sabse mast hai", moments: [any], intensity: 1}
+  - {id: cd_hi_11, archetype: countdown, lang: hinglish, text: "Abhi kuch hone wala hai", moments: [any], intensity: 1}
+  - {id: cd_hi_12, archetype: countdown, lang: hinglish, text: "Thoda ruko, twist aa raha hai", moments: [any], intensity: 2}
+  - {id: cd_hi_13, archetype: countdown, lang: hinglish, text: "Last mein dekhna kya hota hai", moments: [any], intensity: 1}
+  - {id: cd_hi_14, archetype: countdown, lang: hinglish, text: "Ek second mein game palat gaya", moments: [heist_win, heist_fail, crash_or_explosion], intensity: 2}
+  - {id: sy_en_7, archetype: storytime, lang: en, text: "Day one in {game} and this happens", moments: [any], intensity: 2}
+  - {id: sy_en_8, archetype: storytime, lang: en, text: "{subject} was so close to pulling it off", moments: [heist_fail, heist_win, police_chase], intensity: 2}
+  - {id: sy_en_9, archetype: storytime, lang: en, text: "It was going perfectly until {thing}", moments: [heist_fail, crash_or_explosion, npc_chaos], intensity: 2}
+  - {id: sy_en_10, archetype: storytime, lang: en, text: "{subject} had a plan. {game} had other plans", moments: [heist_fail, glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: sy_en_11, archetype: storytime, lang: en, text: "The getaway started so well", moments: [police_chase, heist_fail], intensity: 1}
+  - {id: sy_en_12, archetype: storytime, lang: en, text: "Five minutes earlier, everything was fine", moments: [crash_or_explosion, heist_fail, rage], intensity: 1}
+  - {id: sy_en_13, archetype: storytime, lang: en, text: "One small mistake, one huge disaster", moments: [heist_fail, crash_or_explosion], intensity: 2}
+  - {id: sy_en_14, archetype: storytime, lang: en, text: "{subject} just wanted a quiet drive", moments: [police_chase, crash_or_explosion, npc_chaos], intensity: 1}
+  - {id: sy_hi_4, archetype: storytime, lang: hinglish, text: "{game} ka pehla din aur yeh ho gaya", moments: [any], intensity: 2}
+  - {id: sy_hi_5, archetype: storytime, lang: hinglish, text: "Sab perfect chal raha tha, phir...", moments: [heist_fail, crash_or_explosion, npc_chaos], intensity: 2}
+  - {id: sy_hi_6, archetype: storytime, lang: hinglish, text: "Bhai bas jeetne hi wala tha", moments: [heist_fail, heist_win, police_chase], intensity: 2}
+  - {id: sy_hi_7, archetype: storytime, lang: hinglish, text: "Plan bhai ka, twist {game} ka", moments: [heist_fail, glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: sy_hi_8, archetype: storytime, lang: hinglish, text: "Getaway ki shuruaat mast thi", moments: [police_chase, heist_fail], intensity: 1}
+  - {id: sy_hi_9, archetype: storytime, lang: hinglish, text: "Paanch minute pehle sab theek tha", moments: [crash_or_explosion, heist_fail, rage], intensity: 1}
+  - {id: sy_hi_10, archetype: storytime, lang: hinglish, text: "Choti si galti, bada nuksaan", moments: [heist_fail, crash_or_explosion], intensity: 2}
+  - {id: sy_hi_11, archetype: storytime, lang: hinglish, text: "Bhai bas ghoomne nikla tha", moments: [police_chase, crash_or_explosion, npc_chaos], intensity: 1}
+  - {id: sy_hi_12, archetype: storytime, lang: hinglish, text: "Mission easy tha, bhai ne mushkil bana diya", moments: [heist_fail, funny_reaction], intensity: 2}
+  - {id: sy_hi_13, archetype: storytime, lang: hinglish, text: "Shuru mein sab normal tha", moments: [any], intensity: 1}
+  - {id: sy_hi_14, archetype: storytime, lang: hinglish, text: "Bhai ka sapna aur {game} ki reality", moments: [heist_fail, glitch_or_bug, funny_reaction], intensity: 2}
+  - {id: rl_en_7, archetype: relatable, lang: en, text: "Tell me you play {game} without telling me", moments: [any], intensity: 1}
+  - {id: rl_en_8, archetype: relatable, lang: en, text: "POV: you finally get a getaway car", moments: [police_chase, stunt], intensity: 1}
+  - {id: rl_en_9, archetype: relatable, lang: en, text: "Every heist crew has this guy", moments: [heist_fail, funny_reaction, npc_chaos], intensity: 2}
+  - {id: rl_en_10, archetype: relatable, lang: en, text: "My plans vs reality in {game}", moments: [heist_fail, crash_or_explosion, rage], intensity: 1}
+  - {id: rl_en_11, archetype: relatable, lang: en, text: "Me pretending I meant to do that", moments: [heist_fail, stunt, funny_reaction], intensity: 1}
+  - {id: rl_en_12, archetype: relatable, lang: en, text: "When the cops spawn out of nowhere", moments: [police_chase], intensity: 2}
+  - {id: rl_en_13, archetype: relatable, lang: en, text: "Nobody drives normally in {game}", moments: [crash_or_explosion, npc_chaos, police_chase], intensity: 1}
+  - {id: rl_en_14, archetype: relatable, lang: en, text: "This is why I can't have nice cars", moments: [crash_or_explosion, heist_fail], intensity: 1}
+  - {id: rl_hi_4, archetype: relatable, lang: hinglish, text: "Har {game} player ki kahani", moments: [any], intensity: 1}
+  - {id: rl_hi_5, archetype: relatable, lang: hinglish, text: "Mere plan vs {game} ki reality", moments: [heist_fail, crash_or_explosion, rage], intensity: 1}
+  - {id: rl_hi_6, archetype: relatable, lang: hinglish, text: "Har heist mein ek aisa banda", moments: [heist_fail, funny_reaction, npc_chaos], intensity: 2}
+  - {id: rl_hi_7, archetype: relatable, lang: hinglish, text: "Jab police kahin se bhi aa jaye", moments: [police_chase], intensity: 2}
+  - {id: rl_hi_8, archetype: relatable, lang: hinglish, text: "{game} mein koi normal drive nahi karta", moments: [crash_or_explosion, npc_chaos, police_chase], intensity: 1}
+  - {id: rl_hi_9, archetype: relatable, lang: hinglish, text: "Isliye meri gaadi kabhi bachti nahi", moments: [crash_or_explosion, heist_fail], intensity: 1}
+  - {id: rl_hi_10, archetype: relatable, lang: hinglish, text: "Aisa dikhana jaise plan yahi tha", moments: [heist_fail, stunt, funny_reaction], intensity: 1}
+  - {id: rl_hi_11, archetype: relatable, lang: hinglish, text: "Dost ke saath {game} khelne ka result", moments: [funny_reaction, heist_fail, npc_chaos], intensity: 2}
+  - {id: rl_hi_12, archetype: relatable, lang: hinglish, text: "Pehli baar {game} khelte hue main", moments: [any], intensity: 1}
+  - {id: rl_hi_13, archetype: relatable, lang: hinglish, text: "Har Indian gamer ne yeh kiya hai", moments: [any], intensity: 1}
+  - {id: rl_hi_14, archetype: relatable, lang: hinglish, text: "Mummy ke aate hi game band", moments: [funny_reaction], intensity: 1}
+  - {id: rv_en_7, archetype: reveal, lang: en, text: "Most players never notice this", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: rv_en_8, archetype: reveal, lang: en, text: "{game} hides this on purpose", moments: [discovery_or_easter_egg], intensity: 1}
+  - {id: rv_en_9, archetype: reveal, lang: en, text: "I didn't know {thing} could do this", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: rv_en_10, archetype: reveal, lang: en, text: "The secret {game} doesn't tell you", moments: [discovery_or_easter_egg, glitch_or_bug], intensity: 2}
+  - {id: rv_en_11, archetype: reveal, lang: en, text: "This changes how you play {game}", moments: [discovery_or_easter_egg, stunt, heist_win], intensity: 2}
+  - {id: rv_en_12, archetype: reveal, lang: en, text: "{subject} found a trick nobody uses", moments: [discovery_or_easter_egg, stunt, heist_win], intensity: 2}
+  - {id: rv_en_13, archetype: reveal, lang: en, text: "Look closer at {thing}", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: rv_en_14, archetype: reveal, lang: en, text: "First time anyone has shown this", moments: [discovery_or_easter_egg], intensity: 2}
+  - {id: rv_hi_4, archetype: reveal, lang: hinglish, text: "Zyada log yeh notice nahi karte", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: rv_hi_5, archetype: reveal, lang: hinglish, text: "{game} ka yeh secret pata hai?", moments: [discovery_or_easter_egg, glitch_or_bug], intensity: 2}
+  - {id: rv_hi_6, archetype: reveal, lang: hinglish, text: "Mujhe nahi pata tha {thing} yeh kar sakta hai", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: rv_hi_7, archetype: reveal, lang: hinglish, text: "Isse game khelne ka tareeka badal jayega", moments: [discovery_or_easter_egg, stunt, heist_win], intensity: 2}
+  - {id: rv_hi_8, archetype: reveal, lang: hinglish, text: "Bhai ne aisa trick nikala", moments: [discovery_or_easter_egg, stunt, heist_win], intensity: 2}
+  - {id: rv_hi_9, archetype: reveal, lang: hinglish, text: "{thing} ko dhyan se dekho", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: rv_hi_10, archetype: reveal, lang: hinglish, text: "Pehli baar koi yeh dikha raha hai", moments: [discovery_or_easter_egg], intensity: 2}
+  - {id: rv_hi_11, archetype: reveal, lang: hinglish, text: "{game} ne yeh chhupa ke rakha tha", moments: [discovery_or_easter_egg], intensity: 1}
+  - {id: rv_hi_12, archetype: reveal, lang: hinglish, text: "Yeh hidden cheez kisi ko nahi pata", moments: [discovery_or_easter_egg, glitch_or_bug], intensity: 1}
+  - {id: rv_hi_13, archetype: reveal, lang: hinglish, text: "Asli trick end mein hai", moments: [discovery_or_easter_egg, stunt, heist_win], intensity: 2}
+  - {id: rv_hi_14, archetype: reveal, lang: hinglish, text: "Iske baare mein koi baat nahi karta", moments: [discovery_or_easter_egg, glitch_or_bug, npc_chaos], intensity: 1}
+  - {id: ct_en_7, archetype: contrarian, lang: en, text: "{game} NPCs are smarter than players", moments: [npc_chaos, police_chase], intensity: 2}
+  - {id: ct_en_8, archetype: contrarian, lang: en, text: "Hot take: {thing} is the real villain", moments: [npc_chaos, crash_or_explosion, glitch_or_bug], intensity: 2}
+  - {id: ct_en_9, archetype: contrarian, lang: en, text: "The cops in {game} are unbeatable", moments: [police_chase], intensity: 2}
+  - {id: ct_en_10, archetype: contrarian, lang: en, text: "Nobody talks about how broken {thing} is", moments: [glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: ct_en_11, archetype: contrarian, lang: en, text: "This is the best car in {game}, fight me", moments: [stunt, heist_win, police_chase], intensity: 2}
+  - {id: ct_en_12, archetype: contrarian, lang: en, text: "Heists are easier than everyone says", moments: [heist_win, heist_fail], intensity: 2}
+  - {id: ct_en_13, archetype: contrarian, lang: en, text: "{game} is secretly a comedy", moments: [funny_reaction, npc_chaos, glitch_or_bug], intensity: 1}
+  - {id: ct_en_14, archetype: contrarian, lang: en, text: "Stealth is pointless in {game}", moments: [heist_fail, police_chase, rage], intensity: 2}
+  - {id: ct_hi_4, archetype: contrarian, lang: hinglish, text: "{game} ke NPC player se smart hain", moments: [npc_chaos, police_chase], intensity: 2}
+  - {id: ct_hi_5, archetype: contrarian, lang: hinglish, text: "{game} ki police se koi nahi bach sakta", moments: [police_chase], intensity: 2}
+  - {id: ct_hi_6, archetype: contrarian, lang: hinglish, text: "Asli villain toh {thing} hai", moments: [npc_chaos, crash_or_explosion, glitch_or_bug], intensity: 2}
+  - {id: ct_hi_7, archetype: contrarian, lang: hinglish, text: "{thing} kitna broken hai, koi nahi bolta", moments: [glitch_or_bug, npc_chaos], intensity: 2}
+  - {id: ct_hi_8, archetype: contrarian, lang: hinglish, text: "Yeh {game} ki best gaadi hai", moments: [stunt, heist_win, police_chase], intensity: 2}
+  - {id: ct_hi_9, archetype: contrarian, lang: hinglish, text: "Heist utna mushkil nahi jitna lagta hai", moments: [heist_win, heist_fail], intensity: 2}
+  - {id: ct_hi_10, archetype: contrarian, lang: hinglish, text: "{game} asal mein comedy game hai", moments: [funny_reaction, npc_chaos, glitch_or_bug], intensity: 1}
+  - {id: ct_hi_11, archetype: contrarian, lang: hinglish, text: "{game} mein stealth bekaar hai", moments: [heist_fail, police_chase, rage], intensity: 2}
+  - {id: ct_hi_12, archetype: contrarian, lang: hinglish, text: "Unpopular opinion: yeh mission sabse mast hai", moments: [heist_win, stunt], intensity: 1}
+  - {id: ct_hi_13, archetype: contrarian, lang: hinglish, text: "Iss game mein rules sirf NPC ke liye hain", moments: [npc_chaos, police_chase, funny_reaction], intensity: 2}
+  - {id: ct_hi_14, archetype: contrarian, lang: hinglish, text: "Sach bolun toh galti police ki thi", moments: [police_chase, crash_or_explosion, funny_reaction], intensity: 2}
+  - {id: rc_en_7, archetype: reaction, lang: en, text: "{subject}'s reaction is priceless", moments: [funny_reaction, rage, discovery_or_easter_egg], intensity: 2}
+  - {id: rc_en_8, archetype: reaction, lang: en, text: "Listen to {subject} when it happens", moments: [funny_reaction, rage, crash_or_explosion], intensity: 2}
+  - {id: rc_en_9, archetype: reaction, lang: en, text: "That silence says everything", moments: [heist_fail, rage, crash_or_explosion], intensity: 1}
+  - {id: rc_en_10, archetype: reaction, lang: en, text: "{subject} really thought it would work", moments: [heist_fail, funny_reaction, stunt], intensity: 2}
+  - {id: rc_en_11, archetype: reaction, lang: en, text: "The scream at the end is real", moments: [funny_reaction, rage, crash_or_explosion, police_chase], intensity: 3}
+  - {id: rc_en_12, archetype: reaction, lang: en, text: "Chat lost it after this", moments: [funny_reaction, crash_or_explosion, heist_fail, npc_chaos], intensity: 2}
+  - {id: rc_en_13, archetype: reaction, lang: en, text: "{subject} could not stop laughing", moments: [funny_reaction, npc_chaos, glitch_or_bug], intensity: 2}
+  - {id: rc_en_14, archetype: reaction, lang: en, text: "Wait for the 'NO WAY'", moments: [stunt, heist_win, crash_or_explosion, discovery_or_easter_egg], intensity: 2}
+  - {id: rc_hi_5, archetype: reaction, lang: hinglish, text: "Bhai ka reaction priceless hai", moments: [funny_reaction, rage, discovery_or_easter_egg], intensity: 2}
+  - {id: rc_hi_6, archetype: reaction, lang: hinglish, text: "Awaaz on karo, reaction suno", moments: [funny_reaction, rage, crash_or_explosion], intensity: 2}
+  - {id: rc_hi_7, archetype: reaction, lang: hinglish, text: "Woh chuppi sab bata deti hai", moments: [heist_fail, rage, crash_or_explosion], intensity: 1}
+  - {id: rc_hi_8, archetype: reaction, lang: hinglish, text: "Bhai ko laga kaam ho jayega", moments: [heist_fail, funny_reaction, stunt], intensity: 2}
+  - {id: rc_hi_9, archetype: reaction, lang: hinglish, text: "End wali cheekh asli hai", moments: [funny_reaction, rage, crash_or_explosion, police_chase], intensity: 3}
+  - {id: rc_hi_10, archetype: reaction, lang: hinglish, text: "Iske baad chat pagal ho gaya", moments: [funny_reaction, crash_or_explosion, heist_fail, npc_chaos], intensity: 2}
+  - {id: rc_hi_11, archetype: reaction, lang: hinglish, text: "Bhai ki hasi nahi ruki", moments: [funny_reaction, npc_chaos, glitch_or_bug], intensity: 2}
+  - {id: rc_hi_12, archetype: reaction, lang: hinglish, text: "'Nahi yaar' wale moment ka wait karo", moments: [stunt, heist_win, crash_or_explosion, discovery_or_easter_egg], intensity: 2}
+  - {id: rc_hi_13, archetype: reaction, lang: hinglish, text: "Bhai ka gussa dekhne layak hai", moments: [rage], intensity: 3}
+  - {id: rc_hi_14, archetype: reaction, lang: hinglish, text: "Bhai shock mein chala gaya", moments: [crash_or_explosion, discovery_or_easter_egg, glitch_or_bug], intensity: 2}
+  - {id: rc_hi_15, archetype: reaction, lang: hinglish, text: "Iske baad bhai ne controller rakh diya", moments: [rage, heist_fail], intensity: 2}
