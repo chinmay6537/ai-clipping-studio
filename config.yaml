@@ -235,6 +235,12 @@ publish:
   windows:                      # best posting times, LOCAL time on this computer (IST)
     en: ["05:30-09:30", "00:30-03:30"]   # US evenings (05:30-09:30 IST) and UK evenings (00:30-03:30 IST)
     hinglish: ["19:00-23:00", "12:30-14:00"]   # Indian evening and lunch break
+  # ---- YouTube API route (off until your Google Cloud project passes the API audit) ----
+  youtube:
+    mode: export                # export = post by hand from the Post queue; api = upload automatically
+    audited: false              # set true ONLY after YouTube approves your project's audit
+    client_secret: data/youtube/client_secret.json   # OAuth client file from Google Cloud Console
+    declare_ai_voice: true      # mark AI-voice clips with YouTube's own AI-content setting
   ai_disclosure:
     en: "Voiceover is AI-generated."
     hinglish: "Voiceover AI se banaya gaya hai."

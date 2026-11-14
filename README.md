@@ -11,6 +11,9 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
 - **Scheduler:** approving gives each platform a posting slot that respects daily caps, spacing,
   best posting windows, warm-up for new accounts and paused accounts (the **Post queue** tab).
+- **YouTube API route** (optional, off until your Google project passes YouTube's API audit): approved
+  clips upload automatically and go public at their scheduled slot, with YouTube's AI label on
+  AI-voice clips. Until then, YouTube is posted by hand like the other platforms.
 - **Telegram bot** (optional): new clips arrive on your phone with Approve / Reject / Hook buttons;
   due posts arrive as video + caption, and replying with the post link marks them posted.
 - **Meme edits:** freeze frame + impact sound on the payoff, camera shake, emoji pop, whoosh/rewind

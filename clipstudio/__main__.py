@@ -52,6 +52,11 @@ def main() -> None:
 
     sub.add_parser("telegram", help="run only the Telegram bot (needs TELEGRAM_BOT_TOKEN)")
 
+    yt = sub.add_parser("youtube-login", help="connect a YouTube channel for automatic uploads (opens a browser)")
+    yt.add_argument("--language", required=True, choices=["en", "hinglish"], help="which account set this channel is")
+
+    sub.add_parser("publish", help="upload due automatic posts once (normally the watcher does this every minute)")
+
     clean = sub.add_parser("cleanup", help="delete old video files the studio no longer needs")
     clean.add_argument("--dry-run", action="store_true", help="only list what would be deleted")
 
@@ -145,6 +150,20 @@ def main() -> None:
             TelegramBot(cfg, TelegramAPI(token)).run()
         except KeyboardInterrupt:
             pass
+
+    elif args.command == "youtube-login":
+        from .publish.youtube import login
+
+        print(f"saved: {login(cfg, args.language)}")
+
+    elif args.command == "publish":
+        from .publish import youtube
+
+        conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
+        if not youtube.enabled(cfg):
+            print("publish.youtube.mode is 'export' - nothing uploads automatically (post from the Post queue)")
+        else:
+            print(f"uploaded {youtube.publish_pending(cfg, conn)} post(s)")
 
     elif args.command == "cleanup":
         from .maintenance import cleanup, disk_free_gb

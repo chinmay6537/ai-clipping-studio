@@ -102,6 +102,7 @@ class LiveManager:
         self._next_tick: dict[str, float] = {}
         self._next_discovery = 0.0
         self._next_cleanup = 0.0
+        self._next_publish = 0.0
         self._ended: dict[str, float] = {}               # key -> when it ended (avoid instant re-adding)
         self._stop = threading.Event()
 
@@ -219,7 +220,17 @@ class LiveManager:
                 self._ended[key] = now
                 self.remove(key, "stream ended or link unavailable")
         self.maintain(now)
+        self.publish(now)
         self.write_health()
+
+    def publish(self, now: float) -> None:
+        """Automatic uploads for platforms whose API route is switched on."""
+        if now < self._next_publish:
+            return
+        self._next_publish = now + 60
+        from ..publish import youtube
+        if youtube.enabled(self.cfg):
+            youtube.publish_pending(self.cfg, self.conn, log=self.log)
 
     def maintain(self, now: float) -> None:
         """Periodic disk cleanup, so a long launch week never fills the disk."""

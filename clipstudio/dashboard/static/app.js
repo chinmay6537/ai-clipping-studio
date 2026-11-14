@@ -295,7 +295,8 @@ function when(unix) {
 function queueCard(p) {
   const t = p.text || {};
   const full = [t.title, t.text].filter(Boolean).join("\n\n");
-  const state = p.status === "held" ? `<span class="chip bad">held - account paused</span>`
+  const state = p.auto ? `<span class="chip good">uploads automatically</span>`
+    : p.status === "held" ? `<span class="chip bad">held - account paused</span>`
     : p.due ? `<span class="chip bad">due now</span>` : `<span class="chip">${esc(when(p.scheduled_at))}</span>`;
   return `
   <article class="card" data-post="${p.id}">
@@ -303,6 +304,7 @@ function queueCard(p) {
     <div class="body">
       <div class="chips"><span class="chip warn">${PLATFORM_NAMES[p.platform]}</span>${p.account ? `<span class="chip">@${esc(p.account)}</span>` : `<span class="chip bad">no account added</span>`}
         <span class="chip">${p.clip.language === "en" ? "English" : "Hinglish"}</span>${state}</div>
+      ${p.error ? `<p class="error">${esc(p.error)} - post it by hand.</p>` : ""}
       <div class="textbox"><header><strong>Caption</strong><button class="secondary" data-copy="${esc(full)}">Copy</button></header>
         <pre>${esc(full)}</pre>${t.pinned_comment ? `<small class="why">Pinned comment: ${esc(t.pinned_comment)}</small>` : ""}</div>
       <div class="actions">${p.clip.has_export ? `<a class="button" href="/api/clips/${p.clip.id}/export">Download pack</a>` : ""}

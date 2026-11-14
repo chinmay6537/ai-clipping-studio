@@ -10,5 +10,7 @@ pytest
 edge-tts
 fastapi
 uvicorn
+google-api-python-client
+google-auth-oauthlib
 # Local Whisper on Apple Silicon (skip on Linux; use transcribe.provider: groq there)
 mlx-whisper; sys_platform == "darwin"

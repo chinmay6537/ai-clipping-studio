@@ -352,7 +352,9 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         return {"id": row["id"], "platform": row["platform"], "status": row["status"],
                 "scheduled_at": row["scheduled_at"], "posted_at": row["posted_at"], "url": row["url"],
                 "due": bool(row["scheduled_at"] and row["scheduled_at"] <= time.time() and row["status"] == "scheduled"),
-                "account": account["handle"] if account else None,
+                "account": account["handle"] if account else None, "error": row["error"],
+                "auto": row["platform"] == "youtube" and cfg.get("publish.youtube.mode", "export") == "api"
+                and bool(cfg.get("publish.youtube.audited", False)) and not row["error"],
                 "clip": {"id": clip["id"], "version": clip["version"] or 1, "language": clip["language"],
                          "duration": round(clip["duration"] or 0, 1), "hook": clip["hook"],
                          "has_export": bool(clip["export_path"])} if clip else None,

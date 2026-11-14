@@ -86,7 +86,32 @@ approvals skip it until you resume (held posts then get new times).
 
 The bot only answers the chat that paired with the dashboard token and ignores everyone else.
 
-## 8. Things to know
+## 8. Optional, later: automatic YouTube uploads
+
+Until this is set up, you post YouTube Shorts by hand from the Post queue, which works fine. The API
+route uploads each approved clip right away as private with YouTube's own scheduled publish time, so
+it goes live at its slot even if your laptop is asleep.
+
+1. **console.cloud.google.com** -> create a project -> **APIs & Services -> Library** -> enable
+   **YouTube Data API v3**.
+2. **OAuth consent screen**: External, fill in the app name, add your own Google account as a test user.
+3. **Credentials -> Create credentials -> OAuth client ID -> Desktop app**. Download the JSON and save it
+   as `data/youtube/client_secret.json`.
+4. Connect each channel (a browser window opens; pick the Google account that owns that channel):
+   ```bash
+   .venv/bin/python -m clipstudio youtube-login --language en
+   ```
+   (and again with `--language hinglish` for the Hindi channel).
+5. **Apply for the API audit** (Google's "YouTube API Services - Audit and Quota Extension" form). Until
+   Google approves it, every API upload is locked to private permanently, so the studio refuses to upload.
+6. After approval, set in `config.yaml`: `publish.youtube.mode: api` and `publish.youtube.audited: true`.
+
+Notes: while the consent screen is in "Testing" mode, Google expires the login after about 7 days - run
+`youtube-login` again if uploads start failing with a login error. A failed upload never loses the post:
+it stays in the Post queue with the reason, for you to post by hand. AI-voice clips are uploaded with
+YouTube's "altered or synthetic content" flag switched on.
+
+## 9. Things to know
 
 | | |
 |---|---|

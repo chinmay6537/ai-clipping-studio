@@ -8,3 +8,5 @@ out/
 txt_copies/
 .DS_Store
 .claude/
+client_secret*.json
+token_*.json

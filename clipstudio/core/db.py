@@ -120,6 +120,7 @@ MIGRATIONS = [
     ("accounts", "warmup_until", "REAL"),     # new accounts post at most publish.warmup_cap per day until then
     ("posts", "scheduled_at", "REAL"),
     ("posts", "status", "TEXT DEFAULT 'posted'"),   # scheduled | held | posted | skipped
+    ("posts", "error", "TEXT"),                     # why an automatic upload failed (post it by hand)
 ]
 
 
