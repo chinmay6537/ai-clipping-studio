@@ -18,8 +18,9 @@ from . import meme, voiceover
 from .layout import valid_box
 from .render import render_clip
 from .style import style_overrides
+from .tracking import clip_focus_path
 
-LAYOUTS = ("blur_fill", "center_crop", "facecam_split")
+LAYOUTS = ("blur_fill", "focus", "center_crop", "facecam_split")
 MIN_SECONDS_AFTER_TRIM = 5.0
 
 
@@ -112,6 +113,7 @@ def apply_fix(ctx, clip_id: int, hook_index: int | None = None, voice: bool | No
         plan.memes = memes
     plan.punch_times = plan_punches(cfg, plan)
     meme.plan_memes(cfg, plan, seed=clip_id, profile=getattr(ctx, "profile", None))   # trims move the payoff
+    plan.focus_path = clip_focus_path(plan, plan.source) if plan.layout == "focus" else []
     old_path = Path(row["path"]) if row["path"] else None
     out_path = cfg.path("paths.clips", "out/clips") / f"clip_{clip_id:05d}_v{version}.mp4"
     render_clip(plan, out_path, cfg, work_dir)

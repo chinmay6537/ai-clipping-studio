@@ -43,8 +43,8 @@ class FakeProvider:
             moods = signals.get("moods", {})
             mood = max(moods, key=moods.get) if moods else "hype"
             allowed = payload.get("moment_types") or ["funny_reaction"]
-            hints = {"funny": ("funny", "troll", "npc"), "shock": ("crash", "insane", "glitch", "clutch"),
-                     "hype": ("stunt", "ace", "clutch", "win"), "rage": ("rage", "whiff", "fail")}
+            hints = {"funny": ("funny", "troll", "npc", "chaos"), "shock": ("shock", "crash", "insane", "glitch", "scare"),
+                     "hype": ("stunt", "ace", "clutch", "win", "skill"), "rage": ("rage", "whiff", "fail")}
             moment_type = next((t for hint in hints.get(mood, ()) for t in allowed if hint in t), allowed[0])
             return {
                 "keep": score >= 50,

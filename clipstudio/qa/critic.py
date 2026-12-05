@@ -82,7 +82,9 @@ def critique(ctx, row) -> dict:
     plan = dbmod.loads(row["plan"], {}) or {}
     hooks = dbmod.loads(row["hooks"], []) or []
     duration = float(row["duration"] or 0)
-    peak = float(plan.get("peak_clip_time") or duration / 2)
+    from ..edit.meme import to_final_time
+    from ..edit.quickfix import load_plan
+    peak = to_final_time(float(plan.get("peak_clip_time") or duration / 2), load_plan(plan)) if plan else duration / 2
     times = frame_times(duration, peak, int(cfg.get("qa.critic_frames", 8)))
     frames = ffmpeg.extract_frames(row["path"], times, int(cfg.get("qa.critic_frame_width", 405)))
     main_segments = plan.get("segments", [])[1:] if plan.get("cold_open") else plan.get("segments", [])

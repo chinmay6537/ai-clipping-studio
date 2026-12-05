@@ -67,7 +67,8 @@ def fake_twitch(requests_seen):
                 return httpx.Response(200, json={"data": [
                     {"user_login": "second_page", "viewer_count": 400, "language": "en"}], "pagination": {}})
             return httpx.Response(200, json={"data": [
-                {"user_login": "gta_pro", "viewer_count": 5000, "language": "en", "title": "heists"},
+                {"user_login": "gta_pro", "viewer_count": 5000, "language": "en", "title": "heists",
+                 "game_name": "Grand Theft Auto V"},
                 {"user_login": "tiny", "viewer_count": 3, "language": "en"},
                 {"user_login": "desi_gamer", "viewer_count": 800, "language": "hi"}],
                 "pagination": {"cursor": "page2"}})
@@ -84,10 +85,22 @@ def fake_twitch(requests_seen):
     return httpx.MockTransport(handler)
 
 
+def test_discovery_across_all_categories_skips_gambling(cfg):
+    seen = []
+    helix = Helix("id", "secret", transport=fake_twitch(seen))
+    streams = discovery.discover_twitch(cfg, load_profile(cfg), helix)          # default: every category
+    req = next(r for r in seen if r.url.path == "/helix/streams")
+    assert "game_id" not in req.url.params and not any(r.url.path == "/helix/games" for r in seen)
+    assert [s.channel for s in streams] == ["gta_pro", "desi_gamer", "second_page"]
+    assert streams[0].game == "Grand Theft Auto V"
+    cfg.data["watch"]["exclude_categories"] = ["Grand Theft Auto V"]
+    assert "gta_pro" not in [s.channel for s in discovery.discover_twitch(cfg, load_profile(cfg), helix)]
+
+
 def test_discovery_through_the_twitch_api(cfg):
     seen = []
     helix = Helix("id", "secret", transport=fake_twitch(seen))
-    streams = discovery.discover_twitch(cfg, load_profile(cfg), helix)
+    streams = discovery.discover_twitch(cfg, load_profile(cfg, "gta6"), helix)  # one game picked with --profile
     assert [s.channel for s in streams] == ["gta_pro", "desi_gamer", "second_page"]    # 'tiny' filtered out
     stream_req = next(r for r in seen if r.url.path == "/helix/streams")
     assert stream_req.url.params.get_list("language") == ["en", "hi"]

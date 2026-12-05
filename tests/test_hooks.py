@@ -95,3 +95,12 @@ def test_hook_box_stays_in_safe_zone_and_clear_of_captions_and_face(cfg, tmp_pat
             assert y >= safe["top"] and y + h <= caption_top
             if layout == "facecam_split":
                 assert y >= FACECAM_PANEL_HEIGHT             # never on the streamer's face
+
+
+def test_offline_hooks_read_grammatically(cfg):
+    possessive = {"id": "x1", "archetype": "watch_what", "lang": "en", "text": "Watch {subject}'s face when it happens",
+                  "moments": ["any"], "intensity": 1}
+    infinitive = {"id": "x2", "archetype": "storytime", "lang": "en", "text": "{subject} just wanted to {action}",
+                  "moments": ["any"], "intensity": 1}
+    assert engine.fallback_hook(possessive, "GTA 6").voice == "Watch his face when it happens"
+    assert engine.fallback_hook(infinitive, "GTA 6").voice == "He just wanted to try this"

@@ -131,7 +131,13 @@ def fallback_hook(template: dict, game: str) -> Hook:
     """Fills a template with safe generic words (no AI needed)."""
     lang = template["lang"]
     slots = dict(DEFAULT_SLOTS[lang], game=game)
-    voice = template["text"].format(**slots)
+    pattern = template["text"]
+    if lang == "en":
+        # Generic words must still read correctly: "his face", "wanted to try this".
+        pattern = pattern.replace("{subject}'s", "his").replace("to {action}", "to try this")
+    else:
+        pattern = pattern.replace("{subject}'s", "bhai ka")
+    voice = pattern.format(**slots)
     voice = voice[0].upper() + voice[1:]
     # On-screen text must match what is spoken: reuse the line if it is short
     # enough to read at a glance, otherwise say the short version too.
@@ -197,9 +203,12 @@ def hooks_for_clip(clip_facts: dict, moment_type: str, lang: str, provider, cfg:
 
     types = moment_family(profile, moment_type)
     avoid = set((profile or {}).get("avoid_words", []) or [])
+    no_game = bool((profile or {}).get("non_game"))      # Just Chatting / IRL: no "every <game> player" hooks
     used_ids, used_wordings = recently_used(conn, lang, float(cfg.get("hooks.rotation_days", 14)))
     rng = random.Random(seed)
     library = load_library(cfg)
+    if no_game:
+        library = [t for t in library if "{game}" not in t["text"]]
     weights = cfg.get("hooks.archetype_weights", {}) or {}
     if isinstance(weights.get(lang), dict):          # learned weights are kept per language
         weights = weights[lang]

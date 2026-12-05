@@ -54,3 +54,26 @@ def test_reader_joins_collects_messages_and_answers_ping():
     assert "NICK justinfan" in received[0] and "CAP REQ :twitch.tv/tags" in received[0]
     assert received[1].startswith("PONG :tmi.twitch.tv")
     assert chat.drain() == []                       # drain empties the buffer
+
+
+def test_silent_connection_is_replaced():
+    server = socket.socket()
+    server.bind(("127.0.0.1", 0))
+    server.listen(2)
+    port = server.getsockname()[1]
+    accepted = []
+
+    def silent_twitch():
+        for _ in range(2):
+            conn, _ = server.accept()
+            accepted.append(conn)                     # never answers: a dead-but-open connection
+
+    threading.Thread(target=silent_twitch, daemon=True).start()
+    chat = TwitchChat("somechannel", host="127.0.0.1", port=port, tls=False, idle_timeout=1.0)
+    chat.start()
+    deadline = time.time() + 8
+    while time.time() < deadline and len(accepted) < 2:
+        time.sleep(0.1)
+    chat.stop()
+    server.close()
+    assert len(accepted) == 2 and "silent" in chat.last_error

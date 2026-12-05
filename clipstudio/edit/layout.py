@@ -12,7 +12,6 @@ from __future__ import annotations
 import json
 import sqlite3
 
-from ..core import db as dbmod
 from ..core import ffmpeg
 from ..core.config import Config
 from ..core.llm import LLMError
@@ -75,14 +74,27 @@ def choose_layout(cfg: Config, facecam: dict | None) -> str:
     """Resolves 'auto' to a real layout."""
     wanted = cfg.get("edit.layout", "auto")
     if wanted == "auto":
-        return "facecam_split" if valid_box(facecam) else "blur_fill"
+        return "facecam_split" if valid_box(facecam) else cfg.get("edit.auto_layout_without_facecam", "blur_fill")
     if wanted == "facecam_split" and not valid_box(facecam):
         return "blur_fill"
     return wanted
 
 
-def layout_filter(layout: str, width: int, height: int, facecam: dict | None = None) -> str:
-    """ffmpeg filters that turn the joined 16:9 video [vcat] into 9:16 [base]."""
+def layout_filter(layout: str, width: int, height: int, facecam: dict | None = None,
+                  focus: dict | None = None) -> str:
+    """ffmpeg filters that turn the joined 16:9 video [vcat] into 9:16 [base].
+
+    focus: {"crop_w": px, "x0": px, "cmd": path or None} for the "focus" layout -
+    a wider-than-phone crop that follows the action (moved by sendcmd)."""
+    if layout == "focus":
+        f = focus or {}
+        move = f"sendcmd=f='{f['cmd']}'," if f.get("cmd") else ""
+        return (f"[vcat]split[bgsrc][fgsrc];"
+                f"[bgsrc]scale={width}:{height}:force_original_aspect_ratio=increase,"
+                f"crop={width}:{height},boxblur=20:2[bg];"
+                f"[fgsrc]{move}crop@focus=w={f.get('crop_w', 'ih*4/5')}:h=ih:x={f.get('x0', '(iw-ow)/2')}:y=0,"
+                f"scale={width}:-2[fg];"
+                f"[bg][fg]overlay=(W-w)/2:(H-h)/2[base]")
     if layout == "center_crop":
         return f"[vcat]scale=-2:{height},crop={width}:{height}[base]"
     if layout == "blur_fill":

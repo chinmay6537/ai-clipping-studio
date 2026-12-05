@@ -110,10 +110,12 @@ def test_meme_plan_for_a_payoff(cfg):
     assert plan.freeze_at == 12.0 and plan.freeze_seconds == cfg.get("edit.meme.freeze_seconds")
     assert plan.emoji and plan.emoji["name"] in meme.EMOJI_FOR["crash_or_explosion"] and plan.emoji["t"] == 12.0
     assert {e["name"] for e in plan.sfx} == {"whoosh", "rewind", "impact", "pop"}
-    assert plan.shake_times == [12.0 + plan.freeze_seconds]          # shake when the picture moves again
-    assert meme.to_final_time(11.0, plan) == 11.0 and meme.to_final_time(13.0, plan) == 13.0 + plan.freeze_seconds
+    assert meme.shake_final_times(plan) == [round(meme.to_final_time(12.0, plan) + plan.freeze_seconds, 3)]
+    saved = (plan.ramp_end - plan.ramp_start) * (1 - 1 / plan.ramp_speed)          # the build-up was sped up
+    assert meme.to_final_time(5.0, plan) == 5.0
+    assert meme.to_final_time(13.0, plan) == pytest.approx(13.0 - saved + plan.freeze_seconds)
     base = sum(s.duration for s in plan.segments)
-    assert plan.duration == pytest.approx(base + plan.freeze_seconds)
+    assert plan.duration == pytest.approx(base - saved + plan.freeze_seconds)
     plan.memes = False
     meme.plan_memes(cfg, plan)
     assert plan.freeze_at is None and not plan.sfx and plan.emoji is None and plan.duration == pytest.approx(base)
@@ -143,3 +145,27 @@ def test_shake_moves_the_crop_but_stays_inside_the_frame(tmp_path):
     boxes = [{k: int(v) for k, v in re.findall(r"crop@punch ([whxy]) (\d+)", line)} for line in path.read_text().splitlines()]
     assert len({(b["x"], b["y"]) for b in boxes}) > 3                # it actually shakes
     assert all(0 <= b["x"] <= 1080 - b["w"] and 0 <= b["y"] <= 1920 - b["h"] for b in boxes)
+
+
+def test_speed_ramp_and_freeze_render_in_sync(cfg, tmp_path):
+    import json
+    import subprocess
+
+    from clipstudio.core import ffmpeg
+    from clipstudio.edit import meme
+    from clipstudio.edit.render import render_clip
+    from tests.sample import make_sample
+
+    sample = make_sample(tmp_path / "sample")
+    plan = ClipPlan(source=str(sample["video"]), segments=[Segment(50, 53), Segment(58, 76)], words=[],
+                    peak_clip_time=15.0, credit="twitch.tv/x", hook_text="Wait for it", hook_seconds=2.5,
+                    moment_type="crash_or_explosion")
+    meme.plan_memes(cfg, plan, seed=1)
+    assert plan.ramp_start is not None and plan.freeze_at == 15.0
+    out = render_clip(plan, tmp_path / "ramp.mp4", cfg, tmp_path / "work")
+    streams = json.loads(subprocess.run(["ffprobe", "-v", "error", "-show_entries", "stream=codec_type,duration",
+                                         "-of", "json", str(out)], stdout=subprocess.PIPE, check=True).stdout)["streams"]
+    lengths = {s["codec_type"]: float(s["duration"]) for s in streams}
+    assert abs(lengths["video"] - plan.duration) < 0.15            # planned and rendered length agree
+    assert abs(lengths["audio"] - lengths["video"]) < 0.15         # sound stays in sync after the ramp
+    assert ffmpeg.probe(str(out))["width"] == 1080

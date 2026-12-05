@@ -5,9 +5,10 @@
 # =====================================================================
 
 # Which game profile to use (file name inside profiles/, without .yaml).
-# GTA 6 is not live until Nov 19, 2026 - for live tests before launch,
-# point twitch_category in profiles/gta6.yaml at "Grand Theft Auto V".
-profile: gta6
+# "general" = any livestream: each stream automatically uses the profile of the
+# game it is playing when one exists (gta6, gta5, valorant...), otherwise the
+# general one with the real game name. Pick one game with --profile <name>.
+profile: general
 
 paths:
   database: data/studio.db     # SQLite file (created automatically)
@@ -61,8 +62,14 @@ watch:
   quality: "720p,720p60,480p,best"   # first one the stream offers is used
   analyze_every_seconds: 10
   max_restarts: 4               # a recorder that dies this often in a row = stream ended
+  prevent_sleep: true           # macOS: stop the Mac idle-sleeping while the studio runs (caffeinate)
   # Auto-discovery (needs TWITCH_CLIENT_ID / SECRET). Manual links always work.
   discovery: true
+  # Which Twitch categories to find streams in. "*" = all of them (the biggest
+  # streams in your languages, any game or Just Chatting). Or a list, e.g.
+  # ["Grand Theft Auto V", "VALORANT", "Minecraft"]. --profile <game> overrides this.
+  categories: ["*"]
+  exclude_categories: [Slots, Virtual Casino, "Pools, Hot Tubs, and Beaches"]   # never clipped (account safety)
   discover_every_minutes: 10
   languages: [en, hi]           # Twitch stream languages to consider
   language_map: {en: en, hi: hinglish}   # stream language -> which account set the clips are for
@@ -131,7 +138,12 @@ edit:
   fps: 30
   # auto = facecam on top + gameplay below when the channel has a facecam,
   #        otherwise the whole frame over a blurred copy of itself.
-  layout: auto                  # auto | blur_fill | center_crop | facecam_split
+  layout: auto                  # auto | blur_fill | focus | center_crop | facecam_split
+  # What "auto" uses when the channel has no facecam:
+  #   blur_fill = the whole game frame over a blurred copy (nothing cut off, gameplay smaller)
+  #   focus     = a bigger crop that follows the action (HUD corners like the minimap may be cut)
+  auto_layout_without_facecam: blur_fill
+  focus_aspect: 0.8             # focus crop width / height (0.8 = 4:5; wider shows more, smaller on screen)
   # "auto" picks Apple hardware encoding on a Mac and libx264 elsewhere.
   encoder: auto                 # auto | h264_videotoolbox | libx264
   video_bitrate: 8M
@@ -169,6 +181,10 @@ edit:
   meme:                         # hand-edited feel: freeze frame, shake, emoji pop, sound effects
     enabled: true
     freeze_seconds: 0.6         # the picture holds this long on the payoff
+    speed_ramp: true            # the build-up right before the payoff plays faster
+    ramp_seconds: 1.8           # how much of the build-up is sped up
+    ramp_speed: 1.6
+    ramp_max_words: 3           # skip the ramp when the streamer is talking through it
     freeze_moments: [crash_or_explosion, heist_fail, funny_reaction, rage, glitch_or_bug, npc_chaos, stunt, police_chase]
     shake: true
     emoji: true                 # Noto Emoji images from assets/emoji/ (Apache 2.0)
@@ -242,6 +258,13 @@ publish:
   windows:                      # best posting times, LOCAL time on this computer (IST)
     en: ["05:30-09:30", "00:30-03:30"]   # US evenings (05:30-09:30 IST) and UK evenings (00:30-03:30 IST)
     hinglish: ["19:00-23:00", "12:30-14:00"]   # Indian evening and lunch break
+  # ---- TikTok drafts route (off until your TikTok developer app has video.upload approved) ----
+  tiktok:
+    mode: export                # export = post by hand; drafts = due clips land in your TikTok drafts
+  # ---- Instagram Reels route (off until your Meta app has instagram_content_publish approved) ----
+  instagram:
+    mode: export                # export = post by hand; api = publish automatically at the slot
+    api_version: v27.0
   # ---- YouTube API route (off until your Google Cloud project passes the API audit) ----
   youtube:
     mode: export                # export = post by hand from the Post queue; api = upload automatically

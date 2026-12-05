@@ -82,8 +82,10 @@ def _deep_merge(base: dict, extra: dict) -> None:
 
 def load_profile(cfg: Config, name: str | None = None) -> dict:
     """Reads the game profile YAML named in config.yaml (or `name`)."""
-    name = name or cfg.get("profile", "gta6")
-    return yaml.safe_load((cfg.root / "profiles" / f"{name}.yaml").read_text(encoding="utf-8"))
+    name = name or cfg.get("profile", "general")
+    data = yaml.safe_load((cfg.root / "profiles" / f"{name}.yaml").read_text(encoding="utf-8")) or {}
+    data["profile_file"] = name
+    return data
 
 
 def moment_family(profile: dict | None, moment_type: str) -> list[str]:

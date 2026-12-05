@@ -57,6 +57,9 @@ def main() -> None:
     yt = sub.add_parser("youtube-login", help="connect a YouTube channel for automatic uploads (opens a browser)")
     yt.add_argument("--language", required=True, choices=["en", "hinglish"], help="which account set this channel is")
 
+    tt = sub.add_parser("tiktok-login", help="connect a TikTok account for the drafts route")
+    tt.add_argument("--language", required=True, choices=["en", "hinglish"])
+
     sub.add_parser("publish", help="upload due automatic posts once (normally the watcher does this every minute)")
 
     doc = sub.add_parser("doctor", help="check keys, tools and settings before going live")
@@ -164,14 +167,23 @@ def main() -> None:
 
         print(f"saved: {login(cfg, args.language)}")
 
+    elif args.command == "tiktok-login":
+        from .publish.tiktok import login
+
+        print(f"saved: {login(cfg, args.language)}")
+
     elif args.command == "publish":
-        from .publish import youtube
+        from .publish import instagram, tiktok, youtube
 
         conn = dbmod.connect(cfg.path("paths.database", "data/studio.db"))
-        if not youtube.enabled(cfg):
-            print("publish.youtube.mode is 'export' - nothing uploads automatically (post from the Post queue)")
-        else:
-            print(f"uploaded {youtube.publish_pending(cfg, conn)} post(s)")
+        if not any(m.enabled(cfg) for m in (youtube, tiktok, instagram)):
+            print("every platform is in 'export' mode - nothing uploads automatically (post from the Post queue)")
+        if youtube.enabled(cfg):
+            print(f"YouTube: uploaded {youtube.publish_pending(cfg, conn)} post(s)")
+        if tiktok.enabled(cfg):
+            print(f"TikTok: sent {tiktok.deliver_due(cfg, conn)} clip(s) to drafts")
+        if instagram.enabled(cfg):
+            print(f"Instagram: published {instagram.publish_due(cfg, conn)} Reel(s)")
 
     elif args.command == "doctor":
         from .doctor import print_report, run_checks

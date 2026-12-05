@@ -1,0 +1,68 @@
+# Game profile: ANY livestream (the default).
+# Works for every game and for non-game streams (Just Chatting, IRL, ...). When a
+# stream's game has its own profile (gta6.yaml, valorant.yaml, ...), that one is
+# used automatically instead; otherwise this one, with the stream's real game name.
+name: the stream                 # replaced by the stream's game name when it is known
+languages: [en, hi]
+
+# Words / emotes that signal a moment on almost any stream, grouped by mood.
+hype_words:
+  funny: [lol, lmao, lmfao, kekw, omegalul, lul, icant, haha, rofl, dead, "im dead", xd]
+  shock: [wtf, omg, "no way", noway, holy, pog, pogchamp, poggers, monkas, yooo, "what the", wait]
+  hype:  [w, dub, "lets go", letsgo, gg, insane, crazy, goated, clutch, cracked, fire, huge]
+  rage:  [l, rip, f, scam, rigged, trash, bruh, nooo, sadge, throw, ff, unlucky]
+
+clip_calls: ["clip it", "clip that", "clip this", "clipped", "someone clip"]
+
+# Moment types that fit any stream.
+moment_types:
+  - funny_reaction
+  - fail
+  - clutch_or_win
+  - skill_play
+  - shock
+  - scare
+  - rage
+  - chaos
+  - wholesome
+  - discovery
+
+# The hook library is tagged with older moment names; this maps each general
+# moment to the closest ones so every hook archetype stays available.
+hook_moment_map:
+  funny_reaction: [funny_reaction, npc_chaos]
+  fail: [heist_fail, crash_or_explosion]
+  clutch_or_win: [heist_win, stunt]
+  skill_play: [stunt]
+  shock: [crash_or_explosion, glitch_or_bug]
+  scare: [crash_or_explosion, funny_reaction]
+  rage: [rage]
+  chaos: [npc_chaos, crash_or_explosion]
+  wholesome: [funny_reaction]
+  discovery: [discovery_or_easter_egg]
+
+# Hooks that only make sense for crime / driving games are skipped.
+avoid_words: [heist, cops, police, getaway, car, cars, drive, driving, stars, rockstar, scooter, wanted]
+
+emoji_map:
+  funny_reaction: [laugh, cry]
+  fail: [skull, cry]
+  clutch_or_win: [trophy, fire]
+  skill_play: [fire, mindblown]
+  shock: [scream, flushed]
+  scare: [scream, flushed]
+  rage: [cry, skull]
+  chaos: [laugh, mindblown]
+  wholesome: [laugh, flushed]
+  discovery: [eyes, mindblown]
+
+# The game's own name is added as a hashtag automatically.
+hashtags:
+  en: [gaming, twitchclips, streamer, clips, funnymoments]
+  hinglish: [IndianGamer, gaming, twitchclips, streamer, clips]
+
+banned_topics:
+  - real-world slurs
+  - doxxing or personal information on screen
+  - sexual content
+  - gambling promotion

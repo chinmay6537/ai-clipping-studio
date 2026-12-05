@@ -19,6 +19,7 @@ class LiveStream:
     language: str          # the platform's language code, e.g. "en", "hi"
     title: str = ""
     priority: float = 0.0
+    game: str = ""         # what the stream is playing (Twitch category name)
 
 
 def clip_language(cfg: Config, platform_language: str) -> str:
@@ -49,12 +50,32 @@ def rank(cfg: Config, streams: list[LiveStream]) -> list[LiveStream]:
     return sorted(kept, key=lambda s: s.priority, reverse=True)
 
 
+def discovery_categories(cfg: Config, profile: dict) -> list[str]:
+    """A game picked with --profile -> just that category. Otherwise watch.categories
+    ("*" = every category: the biggest streams on Twitch in your languages)."""
+    if profile.get("twitch_category") and profile.get("profile_file", "general") != "general":
+        return [profile["twitch_category"]]
+    return list(cfg.get("watch.categories", ["*"]) or ["*"])
+
+
 def discover_twitch(cfg: Config, profile: dict, helix: Helix) -> list[LiveStream]:
-    category = profile.get("twitch_category", "")
-    game_id = helix.game_id(category)
-    if not game_id:
-        raise RuntimeError(f"Twitch has no category named '{category}' (check profiles/*.yaml)")
     languages = cfg.get("watch.languages", ["en", "hi"]) or []
-    streams = [LiveStream("twitch", s["user_login"], int(s.get("viewer_count", 0)), s.get("language", ""),
-                          s.get("title", "")) for s in helix.live_streams(game_id, languages)]
+    excluded = {c.lower() for c in cfg.get("watch.exclude_categories", []) or []}
+    raw: list[dict] = []
+    for category in discovery_categories(cfg, profile):
+        if category == "*":
+            raw += helix.live_streams(None, languages)
+            continue
+        game_id = helix.game_id(category)
+        if not game_id:
+            raise RuntimeError(f"Twitch has no category named '{category}' (check watch.categories / profiles)")
+        raw += helix.live_streams(game_id, languages)
+    seen, streams = set(), []
+    for s in raw:
+        login = s["user_login"].lower()
+        if login in seen or (s.get("game_name") or "").lower() in excluded:
+            continue
+        seen.add(login)
+        streams.append(LiveStream("twitch", s["user_login"], int(s.get("viewer_count", 0)), s.get("language", ""),
+                                  s.get("title", ""), game=s.get("game_name", "")))
     return rank(cfg, streams)

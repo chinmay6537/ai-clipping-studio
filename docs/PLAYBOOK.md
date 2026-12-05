@@ -1,18 +1,19 @@
-# Launch week playbook (GTA 6: Nov 19-25, 2026)
+# Playbook: daily routine and posting rules
 
-The goal of launch week: a few excellent clips per day per account set, posted at good times, with
+The goal: a few excellent clips per day per account set, posted at good times, with
 zero rejected campaign submissions and zero account warnings.
 
-## Before launch (by Wed Nov 18)
+## Before you start
 
-- [ ] Run `python -m clipstudio --profile gta5 doctor` until it shows no FAIL lines.
+- [ ] Run `python -m clipstudio doctor` until it shows no FAIL lines.
 - [ ] Create the accounts by hand: one per platform per language (max 8), same handle everywhere,
-      real profile picture, a clear niche bio ("GTA 6 moments, daily"). Use them like a normal person
+      real profile picture, a clear niche bio (e.g. "Best gaming stream moments, daily"). Use them like a normal person
       for a few days (browse, like, follow a few creators) before the first post.
 - [ ] Join the campaigns you want (Whop Content Rewards etc.) and enter each brief in the dashboard
       **Campaigns** tab: streamers, required tags/text, allowed platforms, length rules.
 - [ ] Put campaign streamers on `watch.watchlist` in `config.yaml` so they are watched first.
-- [ ] Until launch, run with `--profile gta5` (live GTA V streams). On launch day, drop `--profile` - GTA 6 is the default.
+- [ ] Pick your lane: leave `watch.categories: ["*"]` for any stream, or list the games your channels cover
+      (one clear niche per channel grows faster), or use `--profile <game>` for a single game.
 - [ ] Do one full dry run: `run` for an hour on GTA V, approve one clip, post it to a private/test
       account from the export pack, mark it posted.
 
@@ -22,7 +23,7 @@ zero rejected campaign submissions and zero account warnings.
 |---|---|
 | Morning | Start `python -m clipstudio run` (and `caffeinate -i`). Check the **Streams** tab: streams recording, chat connected. |
 | Every 1-2 hours | Review the queue on your phone (dashboard, or the Telegram bot's buttons). Watch each clip once. Approve only clips you would watch to the end yourself. |
-| When approving | Switch hooks (1-3) if the first one doesn't fit; use Quick fix to cut a slow start. Reject with a reason (it trains the system). |
+| When approving | Switch hooks (1-3) if the first one doesn't fit; use Quick fix to cut a slow start, or switch the layout to "Follow the action" when the gameplay looks too small. Reject with a reason (it trains the system). |
 | Evening (Hindi set) | Post Hinglish clips 7-11 pm IST. |
 | Late night / early morning (English set) | Post English clips for US/UK evenings (roughly 11 pm - 7 am IST). |
 | When a post is due | Open the **Post queue** tab (the header shows how many are due), copy the caption, post from the app, paste the link into **Mark posted**. If a slot is at an awkward hour (English slots are US/UK evenings = late night / early morning in India), upload earlier and use the platform's own "Schedule" option. |

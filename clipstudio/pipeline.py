@@ -24,6 +24,7 @@ from .detect import audio_spike, chat_spike, scorer, select
 from .edit import meme, punch_in, voiceover
 from .edit.layout import choose_layout, facecam_for_channel
 from .edit.style import style_overrides
+from .edit.tracking import clip_focus_path
 from .edit.render import render_clip
 from .campaigns import briefs
 from .hooks import engine as hook_engine
@@ -58,6 +59,7 @@ class Source:
     channel: str = ""
     platform: str = "file"
     language: str = "en"
+    profile: dict | None = None        # the stream's game profile (None = the default one)
 
     @property
     def credit(self) -> str:
@@ -131,7 +133,8 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
     words_for = {i: transcribe_candidate(ctx, c, default_video) for i, c in enumerate(candidates)}
 
     # Two-pass AI selection.
-    shortlist = select.cheap_pass(candidates, words_for, chat, provider, cfg, ctx.profile)
+    profile = src.profile or ctx.profile
+    shortlist = select.cheap_pass(candidates, words_for, chat, provider, cfg, profile)
     if fetch_video is not None:
         fetched = []
         for cand in shortlist:
@@ -143,7 +146,7 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
                 ctx.log(f"moment {cand.db_id}: {cand.why}")
         shortlist = fetched
     indexes = {id(c): i for i, c in enumerate(candidates)}
-    kept = select.strong_pass(shortlist, indexes, words_for, chat, default_video, provider, cfg, ctx.profile)
+    kept = select.strong_pass(shortlist, indexes, words_for, chat, default_video, provider, cfg, profile)
     for cand in candidates:
         status = "kept" if cand in kept else "shortlisted" if cand in shortlist else "rejected"
         dbmod.update(conn, "moments", cand.db_id, cheap_score=cand.cheap_score, virality=cand.virality,
@@ -201,6 +204,7 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
               default_video: str) -> dict:
     """Story cut -> hook -> voice -> edit plan -> render -> QA for one moment."""
     conn, provider = ctx.conn, ctx.provider
+    profile = src.profile or ctx.profile
     video = cand.video or default_video
     clips_dir = ctx.cfg.path("paths.clips", "out/clips")
     work_root = ctx.cfg.path("paths.work", "data/work")
@@ -227,12 +231,12 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
     cfg = cfg.with_overrides(style_overrides(cfg, src.language, clip_id))   # this account set's look
 
     # Hook: 3 grounded options, best one used; all 3 stored for the review screen.
-    facts = {"game": ctx.profile.get("name", ""), "language": src.language, "moment_type": cand.moment_type,
+    facts = {"game": profile.get("name", ""), "language": src.language, "moment_type": cand.moment_type,
              "facts": cand.signals.get("facts", []), "title": plan.title,
              "transcript": " ".join(w.text for w in cut["words"])[:1500],
              "chat_sample": [m.text[:80] for m in chat if cand.peak - 5 <= m.t <= cand.peak + 20][:20]}
     hooks = hook_engine.hooks_for_clip(facts, cand.moment_type, src.language, provider, cfg, conn, seed=clip_id,
-                                       profile=ctx.profile)
+                                       profile=profile)
     if hooks:
         best = hooks[0]
         plan.hook_text = best.text
@@ -242,10 +246,12 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
             plan.voice_path, plan.voice_seconds = str(spoken[0]), spoken[1]
         plan.hook_seconds = min(float(cfg.get("hooks.max_seconds", 4.5)),
                                 max(float(cfg.get("hooks.min_seconds", 2.5)), plan.voice_seconds + 0.5))
-    metadata = write_metadata(facts, plan.hook_text, src.language, ctx.profile, provider, cfg)
+    metadata = write_metadata(facts, plan.hook_text, src.language, profile, provider, cfg)
 
     plan.punch_times = plan_punches(cfg, plan)
-    meme.plan_memes(cfg, plan, seed=clip_id, profile=ctx.profile)
+    meme.plan_memes(cfg, plan, seed=clip_id, profile=profile)
+    if plan.layout == "focus":
+        plan.focus_path = clip_focus_path(plan, video)        # the crop follows the action
     out_path = clips_dir / f"clip_{clip_id:05d}.mp4"
     render_clip(plan, out_path, cfg, work_dir)
     qa = run_qa(cfg, plan, out_path, raw_window, bool(words), campaign)

@@ -79,8 +79,8 @@ function reviewCard(clip, index) {
     <label class="hook"><input type="radio" name="hook-${clip.id}" value="${i}" aria-label="Hook ${i + 1}: ${esc(h.text)}" ${i === clip.hook_index ? "checked" : ""}>
       <span><strong>${i + 1}. ${esc(h.text)}</strong><small>Voice: “${esc(h.voice)}”</small></span></label>`).join("");
   const rendering = clip.status === "rendering";
-  const layouts = ["blur_fill", "center_crop"].concat(clip.facecam ? ["facecam_split"] : [])
-    .map((l) => `<option value="${l}" ${l === clip.layout ? "selected" : ""}>${{ blur_fill: "Full frame + blur", center_crop: "Centre crop", facecam_split: "Facecam on top" }[l]}</option>`).join("");
+  const layouts = ["blur_fill", "focus", "center_crop"].concat(clip.facecam ? ["facecam_split"] : [])
+    .map((l) => `<option value="${l}" ${l === clip.layout ? "selected" : ""}>${{ blur_fill: "Full frame + blur", focus: "Follow the action", center_crop: "Centre crop", facecam_split: "Facecam on top" }[l]}</option>`).join("");
   const reasons = s.reject_reasons.map((r) => `<option>${esc(r)}</option>`).join("");
   return `
   <article class="card" tabindex="-1" data-id="${clip.id}" data-index="${index}">
@@ -298,7 +298,8 @@ function when(unix) {
 function queueCard(p) {
   const t = p.text || {};
   const full = [t.title, t.text].filter(Boolean).join("\n\n");
-  const state = p.auto ? `<span class="chip good">uploads automatically</span>`
+  const state = p.delivery === "tiktok_drafts" ? `<span class="chip good">in your TikTok drafts - add a sound and post</span>`
+    : p.auto ? `<span class="chip good">uploads automatically</span>`
     : p.status === "held" ? `<span class="chip bad">held - account paused</span>`
     : p.due ? `<span class="chip bad">due now</span>` : `<span class="chip">${esc(when(p.scheduled_at))}</span>`;
   return `

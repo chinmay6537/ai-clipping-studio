@@ -319,6 +319,8 @@ class TelegramBot:
                     f"<pre>{html.escape(caption)}</pre>\n")
             if text.get("pinned_comment"):
                 body += f"Pinned comment: {html.escape(text['pinned_comment'])}\n"
+            if post["delivery"] == "tiktok_drafts":
+                body += "\nIt is already in your TikTok drafts: open TikTok, add a trending sound, post."
             body += "\nReply to this message with the post link once it is live."
             msg = self.api.send_message(chat, body, [[button("Skip this post", f"s:{post['id']}")]])
             self.record("post", post["id"], 1, chat, msg["message_id"])

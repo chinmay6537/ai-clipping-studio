@@ -197,3 +197,24 @@ def test_manager_picks_up_pasted_links_and_respects_limits(cfg, tmp_path):
     manager.write_health()
     assert "twitch:second" in Path(cfg.path("paths.health", "")).read_text()
     manager.shutdown()
+
+
+def test_each_watched_stream_uses_its_games_profile(cfg, tmp_path):
+    manager = LiveManager(cfg, discovery=False, log=lambda *_: None,
+                          recorder_factory=lambda key, parsed: FakeRecorder([], 0),
+                          chat_factory=lambda parsed: None, helix=None)
+    manager.add_live(parse_url("twitch.tv/builder"), "en", "discovered", game="Minecraft")
+    manager.add_live(parse_url("twitch.tv/gtaguy"), "en", "discovered", game="Grand Theft Auto V")
+    manager.add_live(parse_url("twitch.tv/talker"), "en", "manual")                # unknown game (no Twitch keys)
+    assert manager.watchers["twitch:builder"].profile["name"] == "Minecraft"
+    assert manager.watchers["twitch:gtaguy"].profile["profile_file"] == "gta5"
+    assert manager.watchers["twitch:talker"].profile["profile_file"] == "general"
+    manager.shutdown()
+
+    cfg.data["profile"] = "valorant"                                                # --profile valorant wins
+    pinned = LiveManager(cfg, discovery=False, log=lambda *_: None,
+                         recorder_factory=lambda key, parsed: FakeRecorder([], 0),
+                         chat_factory=lambda parsed: None, helix=None)
+    pinned.add_live(parse_url("twitch.tv/builder"), "en", "discovered", game="Minecraft")
+    assert pinned.watchers["twitch:builder"].profile["profile_file"] == "valorant"
+    pinned.shutdown()

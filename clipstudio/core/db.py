@@ -128,6 +128,8 @@ MIGRATIONS = [
     ("posts", "completion", "REAL"),                # % who watched to the end
     ("posts", "earnings", "REAL"),                  # campaign payout for this post, USD
     ("posts", "stats_at", "REAL"),
+    ("posts", "external_id", "TEXT"),               # id on the platform (TikTok publish id, Instagram container)
+    ("posts", "delivery", "TEXT"),                  # e.g. tiktok_drafts, instagram_processing
 ]
 
 

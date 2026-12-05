@@ -42,6 +42,7 @@ class ClipJob:
     language: str
     candidate: Candidate
     chat: list[ChatMessage] = field(default_factory=list)
+    profile: dict | None = None        # the stream's game profile at the time of the moment
 
 
 def power_mean_db(values: list[float]) -> float:
@@ -231,7 +232,7 @@ class StreamWatcher:
             cand.signals["viewer_clips"] = sum(1 for t in self.clip_times if abs(t - cand.peak) <= 20)
             self.moments += 1
             chat_near = [m for m in self.chat if cand.start - 30 <= m.t <= cand.end + 30]
-            jobs.append(ClipJob(self.key, self.platform, self.channel, self.language, cand, chat_near))
+            jobs.append(ClipJob(self.key, self.platform, self.channel, self.language, cand, chat_near, self.profile))
         return jobs
 
     def health(self) -> dict:

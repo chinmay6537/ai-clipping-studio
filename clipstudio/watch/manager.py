@@ -21,6 +21,7 @@ from pathlib import Path
 from ..core import db as dbmod
 from ..core import twitch
 from ..core.config import Config, load_profile
+from ..core.profiles import profile_for_game
 from ..inputs.discovery import LiveStream, clip_language, discover_twitch
 from ..inputs.urls import ParsedURL, parse_url
 from ..pipeline import Context, Source, clip_candidates, store_candidates
@@ -60,7 +61,7 @@ class Worker(threading.Thread):
         if job.key not in self.stream_ids:
             self.stream_ids[job.key] = dbmod.insert(ctx.conn, "streams", platform=job.platform, channel=job.channel,
                                                     language=job.language)
-        src = Source(self.stream_ids[job.key], job.channel, job.platform, job.language)
+        src = Source(self.stream_ids[job.key], job.channel, job.platform, job.language, job.profile)
         store_candidates(ctx, src, [job.candidate])
         self.log(f"{job.key}: moment at {job.candidate.peak:.0f}s (score {job.candidate.score:.1f}) -> AI selection")
         return clip_candidates(ctx, src, [job.candidate], job.chat, default_video=job.candidate.video)
@@ -136,7 +137,23 @@ class LiveManager:
         folder.mkdir(parents=True, exist_ok=True)
         return shutil.disk_usage(folder).free / 1e9 >= float(self.cfg.get("watch.min_free_gb", 3))
 
-    def add_live(self, parsed: ParsedURL, language: str, origin: str = "manual") -> str:
+    def stream_game(self, parsed: ParsedURL) -> str | None:
+        """What a Twitch stream is playing right now (needs Twitch keys)."""
+        if parsed.platform != "twitch" or self.helix is None:
+            return None
+        try:
+            data = self.helix.get("streams", {"user_login": parsed.channel})
+            return data[0].get("game_name") if data else None
+        except twitch.TwitchError:
+            return None
+
+    def profile_for(self, parsed: ParsedURL, game: str | None) -> dict:
+        """A game you chose with --profile wins; otherwise the stream's own game decides."""
+        if self.profile.get("profile_file", "general") != "general":
+            return self.profile
+        return profile_for_game(self.cfg, game if game is not None else self.stream_game(parsed))
+
+    def add_live(self, parsed: ParsedURL, language: str, origin: str = "manual", game: str | None = None) -> str:
         """Starts watching a stream. Returns a short status message."""
         key = f"{parsed.platform}:{parsed.channel}"
         blocklist = {c.lower() for c in self.cfg.get("watch.blocklist", []) or []}
@@ -155,13 +172,14 @@ class LiveManager:
                 return "all stream slots are busy with streams you added - raise watch.max_streams"
             self.remove(discovered[-1].key, "made room for a pasted link")
         wall0 = time.time()
-        watcher = StreamWatcher(self.cfg, self.profile, key, parsed.platform, parsed.channel, language,
+        profile = self.profile_for(parsed, game)
+        watcher = StreamWatcher(self.cfg, profile, key, parsed.platform, parsed.channel, language,
                                 self.recorder_factory(key, parsed), self.chat_factory(parsed),
                                 self._clip_signal(parsed, wall0), origin, wall0)
         watcher.start()
         self.watchers[key] = watcher
         self._next_tick[key] = wall0 + float(self.cfg.get("watch.analyze_every_seconds", 10))
-        return f"watching {key} ({language})"
+        return f"watching {key} ({language}, {profile.get('name', 'any game')})"
 
     def remove(self, key: str, reason: str = "") -> None:
         watcher = self.watchers.pop(key, None)
@@ -196,11 +214,17 @@ class LiveManager:
             return
         for s in streams:
             key = f"twitch:{s.channel.lower()}"
-            if key in self.watchers or now - self._ended.get(key, 0) < 1800:
+            if key in self.watchers:
+                # Streamers switch games: keep the profile in step with what they play now.
+                if self.profile.get("profile_file", "general") == "general" and \
+                        self.watchers[key].profile.get("name") != s.game:
+                    self.watchers[key].profile = profile_for_game(self.cfg, s.game)
+                continue
+            if now - self._ended.get(key, 0) < 1800:
                 continue
             parsed = ParsedURL(f"https://www.twitch.tv/{s.channel}", "twitch", "live", s.channel.lower())
             message = self.add_live(parsed, clip_language(self.cfg, s.language),
-                                    "watchlist" if s.priority >= 1e9 else "discovered")
+                                    "watchlist" if s.priority >= 1e9 else "discovered", game=s.game)
             if not message.startswith("watching"):
                 break                                     # slots or disk full
             self.log(f"discovery: {message} - {s.viewers} viewers")
@@ -229,9 +253,13 @@ class LiveManager:
         if now < self._next_publish:
             return
         self._next_publish = now + 60
-        from ..publish import youtube
+        from ..publish import instagram, tiktok, youtube
         if youtube.enabled(self.cfg):
             youtube.publish_pending(self.cfg, self.conn, log=self.log)
+        if tiktok.enabled(self.cfg):
+            tiktok.deliver_due(self.cfg, self.conn, log=self.log)
+        if instagram.enabled(self.cfg):
+            instagram.publish_due(self.cfg, self.conn, log=self.log)
         # Stats for YouTube posts, every few hours, if a channel is connected.
         if now >= self._next_stats:
             self._next_stats = now + float(self.cfg.get("analytics.youtube_refresh_hours", 6)) * 3600
@@ -266,7 +294,22 @@ class LiveManager:
         tmp.write_text(json.dumps(data, indent=2))
         tmp.replace(path)
 
+    def keep_awake(self) -> None:
+        """macOS sleeps an idle laptop, which pauses recording and drops chat
+        (seen in the soak test). `caffeinate -i` prevents idle sleep for as
+        long as this process lives. Closing the lid on battery still sleeps."""
+        import os
+        import platform
+        import subprocess
+        if platform.system() == "Darwin" and self.cfg.get("watch.prevent_sleep", True):
+            try:
+                subprocess.Popen(["caffeinate", "-i", "-w", str(os.getpid())])
+                self.log("keeping the Mac awake while watching (plug it in for long sessions)")
+            except OSError:
+                pass
+
     def run(self) -> None:
+        self.keep_awake()
         self.worker.start()
         if not self.discovery:
             self.log("discovery off (no Twitch keys or disabled) - watching pasted links only")

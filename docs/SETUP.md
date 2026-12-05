@@ -54,14 +54,14 @@ create a key at **console.groq.com**, put it in `GROQ_API_KEY=`, and set `transc
 ## 5. Check everything, then first run
 
 ```bash
-.venv/bin/python -m clipstudio --profile gta5 doctor
+.venv/bin/python -m clipstudio doctor
 ```
 
 It tests every key, tool and setting and tells you how to fix anything marked FAIL or WARN (the same
 check is behind **Run setup check** on the dashboard's Streams tab). Then start the studio:
 
 ```bash
-.venv/bin/python -m clipstudio --profile gta5 run
+.venv/bin/python -m clipstudio run
 ```
 
 It prints two links: one for this computer and one for your phone (same Wi-Fi). Open the phone link
@@ -69,9 +69,9 @@ once; it remembers you for 30 days. The token in the link is what keeps other pe
 so don't share it.
 
 - The first clip downloads the Whisper model (~1.6 GB) - the first transcription takes a few minutes.
-- Before GTA 6 launches (Nov 19), test on live GTA V streams with the GTA V profile:
-  `.venv/bin/python -m clipstudio --profile gta5 run`. From launch day, run without `--profile`
-  (GTA 6 is the default). Other games work the same way, e.g. `--profile valorant`.
+- By default the studio clips any livestream: discovery takes the biggest live streams in every
+  category (set `watch.categories` in `config.yaml` to a list of games to narrow it), and each stream
+  uses its own game's profile. `--profile valorant` (or `gta6`, `gta5`) limits it to one game.
 - Add a stream by hand: **Streams** tab -> paste the link. VODs work the same way (add a time range to
   keep downloads small).
 
@@ -123,6 +123,29 @@ The same login also lets the studio read your Shorts' numbers (views, likes, com
 viewed) every 6 hours for the Insights tab - this works even in export mode, for Shorts you posted by
 hand, as long as you pasted the post link. Connect the channels with `youtube-login` just for this if
 you like (only steps 1-4 are needed).
+
+## 8b. Optional, later: TikTok drafts and Instagram Reels routes
+
+Both are off until the platform approves your developer app; until then you post from the Post queue.
+Neither has been tried against the real APIs yet - test with one clip first.
+
+**TikTok drafts** (the safest automation: clips land in your TikTok drafts, you add a sound and post):
+1. developers.tiktok.com -> create an app -> add **Login Kit** and the **Content Posting API**, request the
+   `video.upload` scope, register a redirect URI (any https page you control is fine).
+2. Put `TIKTOK_CLIENT_KEY`, `TIKTOK_CLIENT_SECRET`, `TIKTOK_REDIRECT_URI` in `.env`.
+3. Once approved: `.venv/bin/python -m clipstudio tiktok-login --language en` (open the link, approve,
+   paste back the address you were sent to). Repeat for `hinglish`.
+4. Set `publish.tiktok.mode: drafts`. When a TikTok post is due, it goes to your drafts and the Post queue
+   says so; paste the link after you post.
+
+**Instagram Reels** (publishes at the slot; the studio must be running then):
+1. Instagram professional account linked to a Facebook Page; a Meta app (developers.facebook.com) with
+   Instagram API access and `instagram_content_publish` approved.
+2. Generate a long-lived access token and find the Instagram user id; put them in `.env` as
+   `INSTAGRAM_TOKEN_EN` / `INSTAGRAM_USER_ID_EN` (and the `HINGLISH` pair).
+3. Set `publish.instagram.mode: api`. Long-lived tokens last about 60 days - renew them before they expire.
+
+A failed upload on either route never loses the post: it stays in the Post queue with the reason.
 
 ## 9. Things to know
 

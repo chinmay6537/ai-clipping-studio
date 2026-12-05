@@ -34,10 +34,14 @@ def parse_privmsg(line: str) -> tuple[str, str] | None:
 
 
 class TwitchChat(threading.Thread):
-    def __init__(self, channel: str, host: str = "irc.chat.twitch.tv", port: int = 6697, tls: bool = True):
+    def __init__(self, channel: str, host: str = "irc.chat.twitch.tv", port: int = 6697, tls: bool = True,
+                 idle_timeout: float = 360.0):
         super().__init__(daemon=True, name=f"chat-{channel}")
         self.channel = channel.lower()
         self.host, self.port, self.tls = host, port, tls
+        # Twitch PINGs about every 5 minutes; total silence for longer means the
+        # connection died quietly (sleep, Wi-Fi change) - reconnect.
+        self.idle_timeout = idle_timeout
         self._messages: list[tuple[float, str, str]] = []
         self._lock = threading.Lock()
         self._stop = threading.Event()
@@ -81,13 +85,17 @@ class TwitchChat(threading.Thread):
                          .encode())
             self.connected = True
             buffer = b""
+            last_data = time.time()
             while not self._stop.is_set():
                 try:
                     data = sock.recv(65536)
                 except socket.timeout:
+                    if time.time() - last_data > self.idle_timeout:
+                        raise OSError("chat connection went silent - reconnecting")
                     continue
                 if not data:
                     raise OSError("chat connection closed by Twitch")
+                last_data = time.time()
                 buffer += data
                 *lines, buffer = buffer.split(b"\r\n")
                 now = time.time()

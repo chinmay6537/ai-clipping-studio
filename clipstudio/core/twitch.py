@@ -88,8 +88,9 @@ class Helix:
             self._ids[login] = data[0]["id"]
         return self._ids[login]
 
-    def live_streams(self, game_id: str, languages: list[str], pages: int = 3) -> list[dict]:
-        params = [("game_id", game_id), ("type", "live"), ("first", "100")]
+    def live_streams(self, game_id: str | None, languages: list[str], pages: int = 3) -> list[dict]:
+        """Live streams by viewer count; game_id None = every category."""
+        params = ([("game_id", game_id)] if game_id else []) + [("type", "live"), ("first", "100")]
         params += [("language", lang) for lang in languages]
         return self.get("streams", params, max_pages=pages)
 

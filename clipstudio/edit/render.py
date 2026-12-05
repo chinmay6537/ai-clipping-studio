@@ -2,7 +2,7 @@
 
 The command is built as a "filter graph", in this order:
   1. cut each kept segment out of the source and join them (the story cut)
-  2. freeze frame on the payoff (meme edit), if planned
+  2. speed ramp into the payoff, then the freeze frame on it (meme edits), if planned
   3. reframe to 1080x1920 (layout)
   4. punch-ins and shake on the reframed picture
   5. overlays that must NOT zoom: captions, hook box, emoji pop, streamer credit
@@ -41,6 +41,30 @@ def emoji_images(name: str, size: int, cfg: Config, work_dir: Path) -> tuple[Pat
     return out[0], out[1]
 
 
+def focus_settings(plan: ClipPlan, cfg: Config, work_dir: Path, final) -> dict:
+    """Crop size and the moving crop position for the "focus" layout."""
+    info = ffmpeg.probe(str(plan.source))
+    src_w, src_h = info["width"], info["height"]
+    crop_w = min(src_w, int(src_h * float(cfg.get("edit.focus_aspect", 0.8))) // 2 * 2)
+
+    def x_for(centre: float) -> int:
+        return int(min(max(centre * src_w - crop_w / 2, 0), src_w - crop_w)) // 2 * 2
+
+    path = plan.focus_path or []
+    x0 = x_for(path[0][1]) if path else (src_w - crop_w) // 2
+    lines, last = [], x0
+    for t, centre in path:
+        x = x_for(centre)
+        if abs(x - last) >= 2:
+            lines.append(f"{final(t):.3f} crop@focus x {x};")
+            last = x
+    cmd = None
+    if lines:
+        cmd = work_dir / "focus.cmd"
+        cmd.write_text("\n".join(lines) + "\n", encoding="utf-8")
+    return {"crop_w": crop_w, "x0": x0, "cmd": cmd}
+
+
 def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> Path:
     width = int(cfg.get("edit.width", 1080))
     height = int(cfg.get("edit.height", 1920))
@@ -72,9 +96,26 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
     graph.append("".join(f"[v{i}][a{i}]" for i in range(n)) + f"concat=n={n}:v=1:a=1[vcat][acat]")
     video, audio = "vcat", "acat"
 
-    # ---- 2. freeze frame ------------------------------------------------------
+    # ---- 2a. speed ramp into the payoff -------------------------------------------
+    if plan.ramp_start is not None and plan.ramp_end is not None and plan.ramp_speed > 1:
+        a, b, sp = plan.ramp_start, plan.ramp_end, plan.ramp_speed
+        graph += [
+            f"[{video}]split=3[ra][rb][rc]",
+            f"[ra]trim=end={a:.3f},setpts=PTS-STARTPTS[r1]",
+            f"[rb]trim=start={a:.3f}:end={b:.3f},setpts=(PTS-STARTPTS)/{sp:.3f}[r2]",
+            f"[rc]trim=start={b:.3f},setpts=PTS-STARTPTS[r3]",
+            "[r1][r2][r3]concat=n=3:v=1:a=0[vramp]",
+            f"[{audio}]asplit=3[qa][qb][qc]",
+            f"[qa]atrim=end={a:.3f},asetpts=PTS-STARTPTS[q1]",
+            f"[qb]atrim=start={a:.3f}:end={b:.3f},asetpts=PTS-STARTPTS,atempo={sp:.3f}[q2]",   # faster, same pitch
+            f"[qc]atrim=start={b:.3f},asetpts=PTS-STARTPTS[q3]",
+            "[q1][q2][q3]concat=n=3:v=0:a=1[aramp]",
+        ]
+        video, audio = "vramp", "aramp"
+
+    # ---- 2b. freeze frame ------------------------------------------------------
     if plan.freeze_at is not None and plan.freeze_seconds > 0:
-        t, hold = plan.freeze_at, plan.freeze_seconds
+        t, hold = meme.ramp_time(plan.freeze_at, plan), plan.freeze_seconds
         graph += [
             f"[{video}]split=3[fa][fb][fc]",
             f"[fa]trim=end={t:.3f},setpts=PTS-STARTPTS[f1]",
@@ -92,7 +133,8 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
         video, audio = "vfrozen", "afrozen"
 
     # ---- 3. layout ----------------------------------------------------------
-    graph.append(layout_filter(plan.layout, width, height, plan.facecam).replace("[vcat]", f"[{video}]", 1))
+    focus = focus_settings(plan, cfg, work_dir, final) if plan.layout == "focus" else None
+    graph.append(layout_filter(plan.layout, width, height, plan.facecam, focus).replace("[vcat]", f"[{video}]", 1))
     graph.append(f"[base]fps={fps}[framed]")
     last = "framed"
 
@@ -100,7 +142,7 @@ def render_clip(plan: ClipPlan, out_path: Path, cfg: Config, work_dir: Path) -> 
     punches = [final(t) for t in plan.punch_times] if cfg.get("edit.punch_in.enabled", True) else []
     cmd_file = punch_in.write_sendcmd(punches, plan.duration, fps, width, height,
                                       float(cfg.get("edit.punch_in.max_zoom", 1.12)),
-                                      work_dir / "punch.cmd", plan.shake_times)
+                                      work_dir / "punch.cmd", meme.shake_final_times(plan))
     if cmd_file is not None:
         graph.append(f"[{last}]sendcmd=f='{cmd_file}',crop@punch=w={width}:h={height}:x=0:y=0,"
                      f"scale={width}:{height}[punched]")

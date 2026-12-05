@@ -81,13 +81,20 @@ class ClipPlan:
     # Meme edits (see edit/meme.py). Times are in the clip's timeline before the freeze.
     memes: bool = True               # quick fix can turn all of them off
     style: str | None = None         # caption style preset (None = the account set's default)
+    focus_path: list = field(default_factory=list)   # [[clip time, centre 0..1]] for the "focus" layout
     sfx: list[dict] = field(default_factory=list)          # [{"t", "name", "gain"}]
     freeze_at: float | None = None   # the picture holds here...
     freeze_seconds: float = 0.0      # ...for this long
-    shake_times: list[float] = field(default_factory=list)  # rendered-video times
+    ramp_start: float | None = None  # speed ramp into the payoff: this stretch plays faster
+    ramp_end: float | None = None
+    ramp_speed: float = 1.0
+    shake_times: list[float] = field(default_factory=list)  # clip times (a shake on the freeze waits for it to end)
     emoji: dict | None = None        # {"name", "t", "seconds", "side"}
 
     @property
     def duration(self) -> float:
-        """Length of the rendered video (the freeze frame adds time)."""
-        return sum(seg.duration for seg in self.segments) + (self.freeze_seconds if self.freeze_at is not None else 0.0)
+        """Length of the rendered video (the freeze frame adds time, a speed ramp saves some)."""
+        total = sum(seg.duration for seg in self.segments)
+        if self.ramp_start is not None and self.ramp_end is not None and self.ramp_speed > 1:
+            total -= (self.ramp_end - self.ramp_start) * (1 - 1 / self.ramp_speed)
+        return total + (self.freeze_seconds if self.freeze_at is not None else 0.0)

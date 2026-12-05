@@ -1,9 +1,16 @@
 # AI Clipping Studio
 
-Watches game streams, finds the moments people will watch to the end, edits them
-into 9:16 clips, and queues them for your approval. GTA 6 is the first game profile.
+Watches livestreams - any game, Just Chatting, IRL - finds the moments people will watch to the
+end, edits them into 9:16 Shorts / Reels / TikToks with hooks, captions, AI voice and meme edits,
+and queues them for your approval. Built for clip channels and paid clipping campaigns, with
+account-safety rules built in (nothing posts without your approval).
 
-**Status: Phase 1 complete (MVP).**
+Each stream is handled with the profile of the game it is playing: games with their own profile
+(GTA 6, GTA V, VALORANT in `profiles/`) use it, every other stream uses the general profile with
+its real game name. Discovery finds the biggest live streams in any category (or the categories
+you list).
+
+**Status:** works end to end; the Claude-powered steps need your own API key (see the setup guide).
 - **Live:** records several Twitch / Kick / YouTube Live streams at once, reads Twitch chat
   anonymously, detects moments and clips them in the background.
 - **VODs:** any link yt-dlp understands, processed audio-first.
@@ -11,6 +18,8 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
 - **Scheduler:** approving gives each platform a posting slot that respects daily caps, spacing,
   best posting windows, warm-up for new accounts and paused accounts (the **Post queue** tab).
+- **TikTok drafts / Instagram Reels routes** (optional, off until each platform approves your app): due
+  TikTok clips land in your TikTok drafts (add a sound, post); Reels publish at their slot.
 - **YouTube API route** (optional, off until your Google project passes YouTube's API audit): approved
   clips upload automatically and go public at their scheduled slot, with YouTube's AI label on
   AI-voice clips. Until then, YouTube is posted by hand like the other platforms.
@@ -19,11 +28,14 @@ into 9:16 clips, and queues them for your approval. GTA 6 is the first game prof
 - **Insights + learning loop:** enter each post's numbers; see what retains best by hook type,
   streamer, moment, length, voice and posting time; one click applies the suggested setting changes
   (saved in `data/learned.yaml`, delete it to undo).
+- **Focus layout:** a bigger crop of the gameplay that follows the action (motion tracking),
+  available in quick fix as "Follow the action" or as the default via `edit.auto_layout_without_facecam`.
 - **Variety engine:** each account set has its own caption font, colours and hook box style
   (`styles:` in `config.yaml`), with small per-clip variation so channels never look templated.
-- **Any game:** game profiles in `profiles/` (GTA 6, GTA V for testing before launch, VALORANT);
-  `--profile valorant` switches games.
-- **Meme edits:** freeze frame + impact sound on the payoff, camera shake, emoji pop, whoosh/rewind
+- **Any livestream:** a general profile for every game and non-game category, plus per-game profiles
+  in `profiles/` picked automatically from what each stream is playing; `--profile valorant` limits
+  the studio to one game. Adding a game profile = one YAML file.
+- **Meme edits:** speed ramp into the payoff, freeze frame + impact sound on it, camera shake, emoji pop, whoosh/rewind
   sounds (sounds are generated, so they are royalty-free; emoji are Noto Emoji, Apache 2.0).
 
 Every source goes through the same stages: detect -> AI select -> story cut -> hook + AI voice ->
@@ -34,7 +46,7 @@ Old video files are cleaned up automatically (every 30 minutes while watching, o
 `python -m clipstudio cleanup`); nothing a clip in review still needs is ever deleted.
 
 Guides: [docs/SETUP.md](docs/SETUP.md) (keys, first run, phone access),
-[docs/PLAYBOOK.md](docs/PLAYBOOK.md) (launch-week routine, posting rules) and
+[docs/PLAYBOOK.md](docs/PLAYBOOK.md) (daily routine, posting rules) and
 [docs/VPS.md](docs/VPS.md) (running 24/7 on an Ubuntu server with Docker or systemd + Tailscale).
 
 ## Setup (macOS)
@@ -110,7 +122,7 @@ so everything runs, but clip choice is much less smart.
 | `clipstudio/campaigns/` | Campaign briefs: auto-tagging, length rules, rejection checks |
 | `clipstudio/publish/` | Export packs (video + captions + checklist, zipped) and the posting scheduler |
 | `clipstudio/dashboard/` | Review dashboard (FastAPI + one plain HTML/JS page) |
-| `docs/` | Setup guide, launch-week playbook, VPS guide |
+| `docs/` | Setup guide, daily playbook, VPS guide |
 | `Dockerfile`, `docker-compose.yml`, `deploy/` | Running on a Linux server |
 | `tests/` | Unit tests + offline end-to-end test |
 | `tools/make_txt_copies.py` | Writes a `.txt` copy of every code file into `txt_copies/` |

@@ -9,7 +9,6 @@ from __future__ import annotations
 import os
 import platform
 import subprocess
-import time
 from pathlib import Path
 
 from .core.config import Config, load_profile
@@ -64,16 +63,22 @@ def check_twitch(cfg: Config, profile: dict, helix=None) -> list[tuple]:
         return [("Twitch app", WARN, "no TWITCH_CLIENT_ID / SECRET - pasted links work, auto-discovery is off",
                  "docs/SETUP.md section 3")]
     try:
+        from .inputs.discovery import discovery_categories
+
         helix = helix or twitch.Helix()
-        category = profile.get("twitch_category", "")
-        game_id = helix.game_id(category)
-        if not game_id:
-            return [("Twitch app", FAIL, f"keys work, but Twitch has no category '{category}'",
-                     "fix twitch_category in the game profile")]
-        live = helix.live_streams(game_id, cfg.get("watch.languages", ["en"]) or ["en"], pages=1)
-        status = OK if live else WARN
-        hint = "" if live else "nobody is live in this category right now (before launch, use --profile gta5)"
-        return [("Twitch app", status, f"keys work; '{category}' has {len(live)}+ live streams", hint)]
+        languages = cfg.get("watch.languages", ["en"]) or ["en"]
+        out = []
+        for category in discovery_categories(cfg, profile):
+            game_id = None if category == "*" else helix.game_id(category)
+            if category != "*" and not game_id:
+                out.append(("Twitch app", FAIL, f"keys work, but Twitch has no category '{category}'",
+                            "fix watch.categories in config.yaml (or the game profile)"))
+                continue
+            live = helix.live_streams(game_id, languages, pages=1)
+            label = "all categories" if category == "*" else f"'{category}'"
+            out.append(("Twitch app", OK if live else WARN, f"keys work; {label}: {len(live)}+ live streams",
+                        "" if live else "nobody is live there right now"))
+        return out
     except Exception as e:
         return [("Twitch app", FAIL, f"Twitch login failed: {str(e)[:160]}", "re-copy the client id and secret")]
 
@@ -145,6 +150,29 @@ def check_youtube(cfg: Config) -> list[tuple]:
     return out
 
 
+def check_other_routes(cfg: Config) -> list[tuple]:
+    from .publish import instagram, tiktok
+
+    out = []
+    if tiktok.enabled(cfg):
+        for language in ("en", "hinglish"):
+            has = tiktok.token_path(cfg, language).exists()
+            out.append((f"TikTok drafts ({language})", OK if has else WARN, "connected" if has else "not connected",
+                        "" if has else f"python -m clipstudio tiktok-login --language {language}"))
+    else:
+        out.append(("TikTok", OK, "export mode - you post TikTok by hand (drafts route off)", ""))
+    if instagram.enabled(cfg):
+        for language in ("en", "hinglish"):
+            try:
+                instagram.credentials(language)
+                out.append((f"Instagram ({language})", OK, "token and user id set", ""))
+            except instagram.InstagramError as e:
+                out.append((f"Instagram ({language})", WARN, str(e), "docs/SETUP.md section 8"))
+    else:
+        out.append(("Instagram", OK, "export mode - you post Reels by hand (API route off)", ""))
+    return out
+
+
 def check_disk_and_assets(cfg: Config) -> list[tuple]:
     from .maintenance import disk_free_gb
 
@@ -162,11 +190,10 @@ def check_disk_and_assets(cfg: Config) -> list[tuple]:
 
 def check_profile_and_accounts(cfg: Config, conn) -> list[tuple]:
     profile = load_profile(cfg)
-    out = [("game profile", OK, f"{cfg.get('profile', 'gta6')}: {profile.get('name')} "
-                                f"(Twitch category '{profile.get('twitch_category')}')", "")]
-    if cfg.get("profile", "gta6") == "gta6" and time.time() < time.mktime((2026, 11, 19, 0, 0, 0, 0, 0, -1)):
-        out.append(("launch date", WARN, "GTA 6 is not out yet - its category has no streams",
-                    "until Thursday run with --profile gta5"))
+    name = cfg.get("profile", "general")
+    detail = ("any livestream - each stream uses its own game's profile" if name == "general"
+              else f"{name}: {profile.get('name')} only (Twitch category '{profile.get('twitch_category')}')")
+    out = [("game profile", OK, detail, "")]
     accounts = conn.execute("SELECT COUNT(*) FROM accounts").fetchone()[0]
     out.append(("posting accounts", OK if accounts else WARN, f"{accounts} added",
                 "" if accounts else "add them in the dashboard's Accounts tab (warm-up limits need them)"))
@@ -185,6 +212,7 @@ def run_checks(cfg: Config, conn, network: bool = True) -> list[dict]:
         results += check_telegram(cfg)
     results += check_transcription(cfg)
     results += check_youtube(cfg)
+    results += check_other_routes(cfg)
     results += check_disk_and_assets(cfg)
     results += check_profile_and_accounts(cfg, conn)
     get_token(cfg)                                   # make sure the dashboard token exists
