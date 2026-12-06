@@ -18,6 +18,7 @@ paths:
   health: data/health.json     # live status of every watched stream (for the dashboard)
   export: out/export           # export packs (video + captions) of approved clips
   sfx: data/sfx                # generated sound effects (cached)
+  uploads: data/uploads        # videos uploaded on the "Create clips" page
   work: data/work              # temporary files for a clip being rendered
   clips: out/clips             # finished clips waiting for review
 
@@ -83,7 +84,12 @@ watch:
 # VODs / past broadcasts (any link yt-dlp understands)
 # ---------------------------------------------------------------------
 vod:
-  max_candidates: 12            # strongest audio/viewer-clip moments sent to the AI per VOD
+  # How moments are found in uploads, YouTube videos and VODs:
+  #   transcript = from what is said (podcasts, talks, vlogs)   spikes = chat/audio spikes (gameplay)
+  #   auto = both (default)
+  moment_finder: auto
+  max_clips: 5                  # clips made per video (the "Create clips" page lets you choose)
+  max_candidates: 12            # strongest candidate moments considered per VOD
   video_height: 720
   window_before_seconds: 6      # extra footage downloaded around each shortlisted moment
   window_after_seconds: 4
@@ -367,3 +373,9 @@ styles:
       uppercase: false
       hook_box: "#FFFFFF"
       hook_text: "#1B1B1B"
+
+# ---------------------------------------------------------------------
+# "Create clips" page: upload a video or paste a YouTube / VOD link
+# ---------------------------------------------------------------------
+create:
+  max_upload_gb: 4

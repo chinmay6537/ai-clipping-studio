@@ -4,16 +4,17 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#111214">
-<title>Clip Review</title>
+<title>Clip Studio</title>
 <link rel="stylesheet" href="/static/style.css">
 </head>
 <body>
 <header class="topbar">
-  <div class="brand">Clip review</div>
+  <div class="brand">Clip studio</div>
   <div class="stats" id="stats"></div>
 </header>
 
 <nav class="tabs" role="tablist">
+  <button role="tab" data-tab="create" aria-selected="false">Create</button>
   <button role="tab" data-tab="review" aria-selected="true">Review <span class="count" id="count-review"></span></button>
   <button role="tab" data-tab="queue" aria-selected="false">Post queue <span class="count" id="count-queue"></span></button>
   <button role="tab" data-tab="dropped" aria-selected="false">Dropped <span class="count" id="count-dropped"></span></button>
@@ -24,6 +25,37 @@
 </nav>
 
 <main>
+  <section id="tab-create" class="tab" hidden>
+    <div class="panel">
+      <h2>Make clips from a video</h2>
+      <p class="why">Upload a video or a recorded livestream, or paste a YouTube / Twitch / Kick link. The studio finds
+        the best moments, cuts them to 9:16, adds captions and a hook, and puts them here and in Review.</p>
+      <label id="dropzone" class="dropzone">
+        <input type="file" id="create-file" accept="video/*,.mkv,.ts,.flv" hidden>
+        <strong>Drop a video here</strong> or <span class="linkish">choose a file</span>
+        <small>MP4, MOV, MKV, WebM... up to <span id="max-upload">4</span> GB</small>
+      </label>
+      <div class="or">or</div>
+      <form id="create-link" class="linkrow">
+        <input name="url" type="url" required placeholder="https://www.youtube.com/watch?v=... or a Twitch / Kick link">
+        <button class="primary" type="submit">Get clips</button>
+      </form>
+      <div class="grid options">
+        <label>Captions language<select id="create-language"><option value="en">English</option><option value="hinglish">Hinglish</option></select></label>
+        <label>How many clips<select id="create-count"><option>3</option><option selected>5</option><option>8</option><option>12</option></select></label>
+        <label>Find moments by<select id="create-finder">
+          <option value="auto">Auto (what's said + loud moments)</option>
+          <option value="transcript">What's said (talks, podcasts)</option>
+          <option value="spikes">Loud moments (gaming, reactions)</option></select></label>
+        <label>Start (links only, optional)<input id="create-start" placeholder="0:10:00"></label>
+        <label>End (links only, optional)<input id="create-end" placeholder="1:00:00"></label>
+      </div>
+      <div id="upload-progress" class="progress" hidden><div class="bar"></div><span></span></div>
+      <p class="form-error" id="create-error" role="alert"></p>
+    </div>
+    <div id="job-list"></div>
+  </section>
+
   <section id="tab-review" class="tab">
     <p class="hint desktop-only">Keys: <kbd>J</kbd>/<kbd>K</kbd> next/previous &middot; <kbd>A</kbd> approve &middot;
       <kbd>R</kbd> reject &middot; <kbd>1</kbd>-<kbd>3</kbd> hook &middot; <kbd>V</kbd> voice on/off &middot;

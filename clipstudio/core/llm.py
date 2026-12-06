@@ -40,6 +40,8 @@ class FakeProvider:
         if task == "score_window":
             return {"score": score, "reason": "offline heuristic from chat and audio spikes"}
         if task == "judge_moment":
+            # Moments picked from the transcript have no chat/audio numbers: trust their own score.
+            score = max(score, int(payload.get("cheap_score") or 0))
             moods = signals.get("moods", {})
             mood = max(moods, key=moods.get) if moods else "hype"
             allowed = payload.get("moment_types") or ["funny_reaction"]

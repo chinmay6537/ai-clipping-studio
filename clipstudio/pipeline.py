@@ -119,7 +119,8 @@ def transcribe_candidate(ctx: Context, cand: Candidate, default_video: str) -> l
 
 
 def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat: list[ChatMessage],
-                    default_video: str = "", fetch_video=None) -> list[dict]:
+                    default_video: str = "", fetch_video=None, words_cache: list[Word] | None = None,
+                    max_clips: int | None = None, progress=None) -> list[dict]:
     """AI selection + editing + QA for candidates that are already in the DB.
     Returns one dict per finished clip.
 
@@ -129,12 +130,25 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
     if not candidates:
         return []
 
-    # Transcribe only the candidate windows (keeps cost near zero).
-    words_for = {i: transcribe_candidate(ctx, c, default_video) for i, c in enumerate(candidates)}
+    report = progress or (lambda *a: None)
+    # Words per candidate: from the full transcript when there is one, otherwise
+    # transcribe only the candidate windows (keeps cost near zero).
+    if words_cache is not None:
+        words_for = {i: [w for w in words_cache if w.end > c.start - 5 and w.start < c.end + 2]
+                     for i, c in enumerate(candidates)}
+    else:
+        words_for = {i: transcribe_candidate(ctx, c, default_video) for i, c in enumerate(candidates)}
 
-    # Two-pass AI selection.
+    # Two-pass AI selection. Candidates found from the transcript arrive already scored.
     profile = src.profile or ctx.profile
-    shortlist = select.cheap_pass(candidates, words_for, chat, provider, cfg, profile)
+    unscored = [c for c in candidates if c.cheap_score is None]
+    if unscored:
+        select.cheap_pass(unscored, {i: words_for[candidates.index(c)] for i, c in enumerate(unscored)}, chat,
+                          provider, cfg, profile)
+    size = int(max_clips or cfg.get("detect.shortlist_size", 3))
+    min_score = float(cfg.get("detect.min_cheap_score", 45))
+    shortlist = sorted((c for c in candidates if (c.cheap_score or 0) >= min_score),
+                       key=lambda c: c.cheap_score, reverse=True)[:size]
     if fetch_video is not None:
         fetched = []
         for cand in shortlist:
@@ -155,7 +169,8 @@ def clip_candidates(ctx: Context, src: Source, candidates: list[Candidate], chat
             f"(AI provider: {provider.name})")
 
     results = []
-    for cand in kept:
+    for n, cand in enumerate(kept):
+        report("editing", 60 + int(35 * n / max(len(kept), 1)), f"editing clip {n + 1} of {len(kept)}")
         try:
             result = make_clip(ctx, src, cand, words_for[indexes[id(cand)]], chat, default_video)
             if result is not None:
@@ -277,23 +292,76 @@ def make_clip(ctx: Context, src: Source, cand: Candidate, words: list[Word], cha
             "campaign": campaign.name if campaign else None}
 
 
+def full_transcript(ctx: Context, video: str, duration: float, offset: float = 0.0, progress=None) -> list[Word]:
+    """Transcribes the whole file in 10-minute pieces (progress-friendly), in video time."""
+    report = progress or (lambda *a: None)
+    words: list[Word] = []
+    step = 600.0
+    t = 0.0
+    while t < duration:
+        report("transcribing", 10 + int(30 * t / max(duration, 1)), f"transcribing {t / 60:.0f}-{min(duration, t + step) / 60:.0f} min")
+        words += [Word(w.start + offset, w.end + offset, w.text)
+                  for w in ctx.transcriber.transcribe(video, t, min(duration, t + step))]
+        t += step
+    return prepare_caption_words(words, ctx.cfg, ctx.provider, ctx.log)
+
+
+def find_all_candidates(ctx: Context, video: str, duration: float, chat: list[ChatMessage], finder: str,
+                        max_clips: int, profile: dict, offset: float = 0.0, heat=None, progress=None):
+    """Spike candidates (chat / audio / viewer clips) and/or transcript candidates.
+    finder: spikes | transcript | auto (both). Returns (candidates, words or None)."""
+    from .detect import transcript_moments
+
+    cfg = ctx.cfg
+    report = progress or (lambda *a: None)
+    bucket = float(cfg.get("detect.bucket_seconds", 5))
+    candidates: list[Candidate] = []
+    if finder in ("spikes", "auto"):
+        report("finding", 5, "measuring chat and audio spikes")
+        scores, chat_z, audio_z, buckets = signal_series(cfg, profile, chat, audio_spike.loudness_series(video, bucket),
+                                                         duration, heat)
+        candidates = scorer.find_candidates(scores, chat_z, audio_z, buckets, duration, cfg)
+        for c in candidates:
+            c.start, c.end, c.peak = c.start + offset, c.end + offset, c.peak + offset
+            c.signals["bucket_t"] += offset
+    words = None
+    if finder in ("transcript", "auto"):
+        words = full_transcript(ctx, video, duration, offset, progress)
+        report("finding", 45, "picking the best moments from what is said")
+        per_second = audio_spike.loudness_series(video, 1.0)
+        found = transcript_moments.find_moments(
+            [Word(w.start - offset, w.end - offset, w.text) for w in words], per_second, ctx.provider, cfg,
+            max_clips, profile.get("name", ""))
+        for c in found:
+            c.start, c.end, c.peak = c.start + offset, c.end + offset, c.peak + offset
+        candidates = transcript_moments.merge(candidates, found)
+    return candidates, words
+
+
 def process_video(video: str | Path, cfg: Config, chat_log: str | Path | None = None,
                   words_file: str | Path | None = None, channel: str = "", platform: str = "file",
-                  language: str = "en", log=print) -> list[dict]:
-    """Runs the whole pipeline on one video file. Returns one dict per finished clip."""
+                  language: str = "en", log=print, finder: str | None = None, max_clips: int | None = None,
+                  progress=None) -> list[dict]:
+    """Runs the whole pipeline on one video file (an upload, a download, a recording).
+
+    finder: "spikes" (chat/audio, best for gameplay), "transcript" (what is said,
+    best for podcasts and talking videos) or "auto" (both). Default: vod.moment_finder."""
     video = str(video)
     ctx = Context.create(cfg, words_file, log)
+    report = progress or (lambda *a: None)
     try:
         duration = ffmpeg.probe(video)["duration"]
         src = Source(dbmod.insert(ctx.conn, "streams", platform=platform, channel=channel or Path(video).stem,
                                   url=video), channel, platform, language)
         chat = load_chat_log(chat_log)
-        bucket = float(cfg.get("detect.bucket_seconds", 5))
-        scores, chat_z, audio_z, buckets = signal_series(cfg, ctx.profile, chat,
-                                                         audio_spike.loudness_series(video, bucket), duration)
-        candidates = scorer.find_candidates(scores, chat_z, audio_z, buckets, duration, cfg)
+        finder = finder or cfg.get("vod.moment_finder", "auto")
+        max_clips = int(max_clips or cfg.get("detect.shortlist_size", 3))
+        candidates, words = find_all_candidates(ctx, video, duration, chat, finder, max_clips, ctx.profile,
+                                                progress=progress)
         log(f"detect: {len(candidates)} candidate window(s) in {duration:.0f}s of video")
         store_candidates(ctx, src, candidates)
-        return clip_candidates(ctx, src, candidates, chat, default_video=video)
+        report("selecting", 55, f"choosing from {len(candidates)} candidate moments")
+        return clip_candidates(ctx, src, candidates, chat, default_video=video, words_cache=words,
+                               max_clips=max_clips, progress=progress)
     finally:
         ctx.conn.close()

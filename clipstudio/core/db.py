@@ -69,6 +69,19 @@ CREATE TABLE IF NOT EXISTS telegram_sent (  -- what the Telegram bot already sen
     chat_id INTEGER, message_id INTEGER,
     created_at REAL
 );
+CREATE TABLE IF NOT EXISTS jobs (     -- "Create clips": one uploaded file or pasted link to clip
+    id INTEGER PRIMARY KEY,
+    kind TEXT,                        -- upload | link | live
+    source TEXT,                      -- file path or URL
+    title TEXT, language TEXT DEFAULT 'en',
+    finder TEXT DEFAULT 'auto',       -- auto | transcript | spikes
+    max_clips INTEGER DEFAULT 5,
+    start REAL, end REAL,
+    status TEXT DEFAULT 'queued',     -- queued | running | done | failed | watching
+    stage TEXT, progress INTEGER DEFAULT 0, message TEXT,
+    clip_ids TEXT,                    -- JSON list
+    created_at REAL
+);
 CREATE TABLE IF NOT EXISTS channel_layout (  -- remembered facecam position per channel
     channel TEXT PRIMARY KEY,
     facecam TEXT,                     -- JSON {x, y, w, h} as fractions of the frame, or null

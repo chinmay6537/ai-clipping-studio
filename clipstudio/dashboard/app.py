@@ -17,7 +17,7 @@ import time
 from concurrent.futures import ThreadPoolExecutor
 from pathlib import Path
 
-from fastapi import FastAPI, HTTPException, Request
+from fastapi import FastAPI, File, Form, HTTPException, Request, UploadFile
 from fastapi.responses import FileResponse, HTMLResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
 from pydantic import BaseModel
@@ -113,6 +113,15 @@ class InputBody(BaseModel):
     end: str | None = None
 
 
+class LinkJobBody(BaseModel):
+    url: str
+    language: str = "en"
+    finder: str = "auto"
+    max_clips: int = 5
+    start: str | None = None
+    end: str | None = None
+
+
 class CampaignBody(BaseModel):
     name: str
     marketplace: str = ""
@@ -131,13 +140,18 @@ class CampaignBody(BaseModel):
     deadline: str = ""
 
 
-def create_app(cfg: Config, context_factory=None) -> FastAPI:
+def create_app(cfg: Config, context_factory=None, start_jobs: bool = True) -> FastAPI:
     """Builds the app. `context_factory` makes a pipeline Context for re-renders
     (tests pass one with offline settings)."""
     from ..pipeline import Context
 
     app = FastAPI(title="AI Clipping Studio", docs_url=None, redoc_url=None)
     token = get_token(cfg)
+    from ..jobs import JobRunner
+    job_runner = JobRunner(cfg, log=print) if start_jobs else None
+    if job_runner:
+        job_runner.start()
+    app.state.job_runner = job_runner
     db_path = cfg.path("paths.database", "data/studio.db")
     renderer = ThreadPoolExecutor(max_workers=1)          # one re-render at a time (CPU)
     fix_errors: dict[int, str] = {}
@@ -247,6 +261,7 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         paused = conn.execute("SELECT COUNT(*) FROM accounts WHERE paused = 1").fetchone()[0]
         return {"counts": counts, "approved_today": approved_today, "due_posts": due, "paused_accounts": paused,
                 "disk_free_gb": disk_free_gb(cfg), "disk_min_gb": float(cfg.get("watch.min_free_gb", 3)),
+                "max_upload_gb": float(cfg.get("create.max_upload_gb", 4)),
                 "daily_cap": int(cfg.get("publish.daily_cap", 3)),
                 "spend_today_usd": round(dbmod.spend_today_usd(conn), 4),
                 "spend_cap_usd": float(cfg.get("llm.daily_cap_usd", 0) or 0),
@@ -489,6 +504,93 @@ def create_app(cfg: Config, context_factory=None) -> FastAPI:
         except scheduler.ScheduleError as e:
             raise HTTPException(400, str(e))
         return {"ok": True}
+
+    # ---- create clips: upload a file or paste a link ------------------------------
+    def job_options(language: str, finder: str, max_clips: int) -> tuple[str, str, int]:
+        if language not in ("en", "hinglish"):
+            raise HTTPException(400, "language must be en or hinglish")
+        if finder not in ("auto", "transcript", "spikes"):
+            raise HTTPException(400, "unknown moment finder")
+        return language, finder, max(1, min(int(max_clips), 20))
+
+    def wake_runner():
+        if app.state.job_runner:
+            app.state.job_runner.wake.set()
+
+    @app.post("/api/jobs/upload")
+    async def upload_job(file: UploadFile = File(...), language: str = Form("en"), finder: str = Form("auto"),
+                         max_clips: int = Form(5)):
+        from ..jobs import VIDEO_EXTENSIONS, create_job
+        language, finder, max_clips = job_options(language, finder, max_clips)
+        name = Path(file.filename or "video.mp4").name
+        ext = Path(name).suffix.lower()
+        if ext not in VIDEO_EXTENSIONS:
+            raise HTTPException(400, f"upload a video file ({', '.join(sorted(VIDEO_EXTENSIONS))})")
+        folder = cfg.path("paths.uploads", "data/uploads")
+        folder.mkdir(parents=True, exist_ok=True)
+        dest = folder / f"{int(time.time())}_{secrets.token_hex(4)}{ext}"
+        limit = float(cfg.get("create.max_upload_gb", 4)) * 1e9
+        size = 0
+        with open(dest, "wb") as out:
+            while chunk := await file.read(1024 * 1024):
+                size += len(chunk)
+                if size > limit:
+                    out.close()
+                    dest.unlink(missing_ok=True)
+                    raise HTTPException(400, f"file is bigger than {cfg.get('create.max_upload_gb', 4)} GB")
+                out.write(chunk)
+        job = create_job(db(), "upload", str(dest), name, language, finder, max_clips)
+        wake_runner()
+        return {"ok": True, "job": job}
+
+    @app.post("/api/jobs/link")
+    def link_job(body: LinkJobBody):
+        from ..jobs import submit_link
+        language, finder, max_clips = job_options(body.language, body.finder, body.max_clips)
+        if "." not in body.url:
+            raise HTTPException(400, "paste a full video or stream link")
+        try:
+            start, end = parse_clock(body.start), parse_clock(body.end)
+        except ValueError:
+            raise HTTPException(400, "times look like 1:02:03")
+        result = submit_link(db(), body.url, language, finder, max_clips, start, end)
+        wake_runner()
+        result["watcher_running"] = read_health()["running"]
+        return result
+
+    @app.get("/api/jobs")
+    def list_jobs(limit: int = 20):
+        from ..jobs import job_json
+        conn = db()
+        return [job_json(conn, r) for r in conn.execute("SELECT * FROM jobs ORDER BY id DESC LIMIT ?", (limit,))]
+
+    @app.get("/api/clips/{clip_id}/download")
+    def download_clip(clip_id: int):
+        row = clip_row(db(), clip_id)
+        if not row["path"] or not Path(row["path"]).exists():
+            raise HTTPException(404, "video file missing")
+        return FileResponse(row["path"], media_type="video/mp4", filename=f"clip-{clip_id}.mp4")
+
+    @app.get("/api/jobs/{job_id}/zip")
+    def job_zip(job_id: int):
+        import zipfile
+        conn = db()
+        row = conn.execute("SELECT * FROM jobs WHERE id = ?", (job_id,)).fetchone()
+        if row is None:
+            raise HTTPException(404, "job not found")
+        paths = []
+        for clip_id in dbmod.loads(row["clip_ids"], []) or []:
+            clip = conn.execute("SELECT path FROM clips WHERE id = ?", (clip_id,)).fetchone()
+            if clip and clip["path"] and Path(clip["path"]).exists():
+                paths.append(clip["path"])
+        if not paths:
+            raise HTTPException(404, "this job has no clips to download")
+        out = cfg.path("paths.work", "data/work") / f"job_{job_id}.zip"
+        out.parent.mkdir(parents=True, exist_ok=True)
+        with zipfile.ZipFile(out, "w", compression=zipfile.ZIP_STORED) as z:
+            for i, path in enumerate(paths, 1):
+                z.write(path, f"clip-{i}.mp4")
+        return FileResponse(out, media_type="application/zip", filename=f"clips-job-{job_id}.zip")
 
     # ---- links + campaigns --------------------------------------------------------
     @app.post("/api/inputs")

@@ -43,7 +43,7 @@ function showTab(tab) {
   state.tab = tab;
   document.querySelectorAll(".tabs button").forEach((b) => b.setAttribute("aria-selected", String(b.dataset.tab === tab)));
   document.querySelectorAll(".tab").forEach((s) => (s.hidden = s.id !== `tab-${tab}`));
-  ({ review: loadReview, queue: loadQueue, dropped: loadDropped, campaigns: loadCampaigns, insights: loadInsights,
+  ({ create: loadJobs, review: loadReview, queue: loadQueue, dropped: loadDropped, campaigns: loadCampaigns, insights: loadInsights,
      accounts: loadAccounts, streams: loadStreams })[tab]();
 }
 
@@ -591,22 +591,156 @@ $("#input-form").addEventListener("submit", async (e) => {
 });
 $("#input-form").addEventListener("input", () => ($("#input-error").textContent = ""));
 
+
+// ---- create: upload a video or paste a link, the studio does the rest ------------------------
+const STAGE_NAMES = { queued: "Waiting", starting: "Starting", selecting: "Picking the best", downloading: "Downloading", transcribing: "Listening", finding: "Finding moments",
+  editing: "Editing clips", watching: "Watching live", done: "Done", failed: "Failed" };
+
+function createOptions() {
+  return { language: $("#create-language").value, finder: $("#create-finder").value,
+           max_clips: Number($("#create-count").value) };
+}
+
+function jobCard(job) {
+  const stage = STAGE_NAMES[job.stage] || STAGE_NAMES[job.status] || job.stage || job.status;
+  const pct = Math.round(job.progress || 0);
+  const running = job.status === "queued" || job.status === "running";
+  const clips = job.clips.filter((c) => c.status !== "rendering");
+  const ready = clips.filter((c) => !["blocked", "rejected"].includes(c.status));
+  const grid = clips.length ? `<div class="cards">${clips.map((c) => `
+      <div class="card" data-id="${c.id}">
+        <div class="videobox"><video src="/api/clips/${c.id}/video?v=${c.version}" muted loop playsinline preload="metadata" controls></video></div>
+        <div class="body">
+          <div class="chips"><span class="chip">${c.duration}s</span>${c.status === "review" ? "" : `<span class="chip ${c.status === "blocked" ? "bad" : ""}">${esc(c.status)}</span>`}</div>
+          ${c.hook ? `<p class="why">${esc(c.hook)}</p>` : ""}
+          <div class="actions"><a class="button" href="/api/clips/${c.id}/download" download>Download</a>
+            <button class="secondary" data-open-review>Edit in Review</button></div>
+        </div>
+      </div>`).join("")}</div>` : "";
+  return `<article class="panel job" data-job="${job.id}">
+    <header class="jobhead">
+      <div><strong>${esc(job.title || "Video")}</strong>
+        <div class="chips"><span class="chip ${job.status === "failed" ? "bad" : job.status === "done" ? "good" : ""}">${esc(stage)}</span>
+          <span class="chip">${job.language === "hinglish" ? "Hinglish" : "English"}</span>
+          ${job.status === "done" ? `<span class="chip">${ready.length} clip${ready.length === 1 ? "" : "s"}</span>` : ""}</div></div>
+      ${ready.length > 1 ? `<a class="button primary" href="/api/jobs/${job.id}/zip" download>Download all</a>` : ""}
+    </header>
+    ${running ? `<div class="progress"><div class="bar" style="width:${Math.max(pct, 3)}%"></div><span>${pct}%</span></div>` : ""}
+    ${job.message ? `<p class="${job.status === "failed" ? "error" : "why"}">${esc(job.message)}</p>` : ""}
+    ${grid}
+  </article>`;
+}
+
+async function loadJobs() {
+  $("#max-upload").textContent = state.summary?.max_upload_gb ?? 4;
+  const jobs = await api("/api/jobs");
+  const list = $("#job-list");
+  // Keep videos that are playing: only redraw jobs whose content changed.
+  const html = jobs.map(jobCard);
+  if (!jobs.length) { list.innerHTML = `<p class="empty">Your clips will show up here.</p>`; return jobs; }
+  if (list.dataset.ids !== jobs.map((j) => j.id).join(",")) {
+    list.innerHTML = html.join("");
+    list.dataset.ids = jobs.map((j) => j.id).join(",");
+  } else {
+    jobs.forEach((job, i) => {
+      const el = list.querySelector(`[data-job="${job.id}"]`);
+      if (el && el.dataset.sig !== html[i]) { el.outerHTML = html[i]; }
+    });
+  }
+  jobs.forEach((job, i) => { const el = list.querySelector(`[data-job="${job.id}"]`); if (el) el.dataset.sig = html[i]; });
+  state.jobsRunning = jobs.some((j) => j.status === "queued" || j.status === "running");
+  return jobs;
+}
+
+function uploadFile(file) {
+  const error = $("#create-error");
+  error.textContent = "";
+  const maxGb = state.summary?.max_upload_gb ?? 4;
+  if (file.size > maxGb * 1e9) { error.textContent = `That file is bigger than ${maxGb} GB.`; return; }
+  const form = new FormData();
+  form.append("file", file);
+  Object.entries(createOptions()).forEach(([k, v]) => form.append(k, v));
+  const box = $("#upload-progress");
+  box.hidden = false;
+  const bar = $(".bar", box), label = $("span", box);
+  const xhr = new XMLHttpRequest();
+  xhr.open("POST", "/api/jobs/upload");
+  xhr.upload.onprogress = (e) => {
+    if (!e.lengthComputable) return;
+    const pct = Math.round((e.loaded / e.total) * 100);
+    bar.style.width = `${pct}%`;
+    label.textContent = `Uploading ${file.name}: ${pct}%`;
+  };
+  xhr.onload = async () => {
+    box.hidden = true;
+    let body = {};
+    try { body = JSON.parse(xhr.responseText); } catch { /* not JSON */ }
+    if (xhr.status >= 400) { error.textContent = body.error || `Upload failed (${xhr.status})`; return; }
+    toast("Uploaded. Finding the best moments...");
+    await loadJobs();
+  };
+  xhr.onerror = () => { box.hidden = true; error.textContent = "Upload failed - is the dashboard still running?"; };
+  xhr.send(form);
+}
+
+$("#create-file").addEventListener("change", (e) => {
+  if (e.target.files[0]) uploadFile(e.target.files[0]);
+  e.target.value = "";
+});
+const dropzone = $("#dropzone");
+["dragenter", "dragover"].forEach((t) => dropzone.addEventListener(t, (e) => { e.preventDefault(); dropzone.classList.add("over"); }));
+["dragleave", "drop"].forEach((t) => dropzone.addEventListener(t, () => dropzone.classList.remove("over")));
+dropzone.addEventListener("drop", (e) => {
+  e.preventDefault();
+  const file = e.dataTransfer.files[0];
+  if (file) uploadFile(file);
+});
+
+$("#create-link").addEventListener("submit", async (e) => {
+  e.preventDefault();
+  const error = $("#create-error");
+  error.textContent = "";
+  const button = $("button", e.target);
+  button.disabled = true;
+  try {
+    const r = await post("/api/jobs/link", { url: e.target.url.value.trim(), ...createOptions(),
+      start: $("#create-start").value.trim(), end: $("#create-end").value.trim() });
+    e.target.reset();
+    if (r.live && !r.watcher_running) toast("Live stream added. Start the watcher (python -m clipstudio watch) to clip it.", 6000);
+    else toast(r.live ? "Live stream added - clips arrive as moments happen." : "Got it. Downloading and finding moments...");
+    await loadJobs();
+  } catch (err) { error.textContent = err.message; }
+  finally { button.disabled = false; }
+});
+$("#tab-create").addEventListener("input", () => ($("#create-error").textContent = ""));
+$("#job-list").addEventListener("click", (e) => {
+  if (e.target.closest("[data-open-review]")) showTab("review");
+});
+
 // ---- start -----------------------------------------------------------------------------------
 document.querySelector(".tabs").addEventListener("click", (e) => {
   const b = e.target.closest("button[data-tab]");
   if (b) showTab(b.dataset.tab);
 });
 
+// While a job is running on the Create tab, refresh its progress every 2 seconds.
+setInterval(() => {
+  if (!document.hidden && state.tab === "create" && state.jobsRunning) loadJobs().catch(() => {});
+}, 2000);
+
 (async function start() {
   try {
     await loadSummary();
-    showTab("review");
+    // First visit, or nothing waiting in Review: open Create, the quickest way to start.
+    const c = state.summary.counts || {};
+    showTab((c.review || 0) + (c.rendering || 0) ? "review" : "create");
   } catch (e) { document.querySelector("main").innerHTML = `<p class="error">${esc(e.message)}</p>`; }
   // Refresh counters, and pick up new clips while you are on the review tab.
   setInterval(async () => {
     if (document.hidden) return;
     await loadSummary().catch(() => {});
     if (state.tab === "streams") loadStreams().catch(() => {});
+    if (state.tab === "create" && !state.jobsRunning) loadJobs().catch(() => {});
     if (state.tab === "review") {
       const fresh = await api("/api/clips?status=review").catch(() => null);
       if (fresh && fresh.some((c) => !state.clips.find((o) => o.id === c.id))) {

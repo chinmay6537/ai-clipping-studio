@@ -20,7 +20,7 @@ def studio(cfg, tmp_path):
     sample = make_sample(tmp_path / "sample")
     clips = process_video(sample["video"], cfg, chat_log=sample["chat"], words_file=sample["words"],
                           channel="teststreamer", platform="twitch", log=lambda *_: None)
-    app = create_app(cfg, context_factory=lambda: Context.create(cfg, log=lambda *_: None))
+    app = create_app(cfg, context_factory=lambda: Context.create(cfg, log=lambda *_: None), start_jobs=False)
     client = TestClient(app)
     client.headers["x-token"] = get_token(cfg)
     return client, clips[0]["clip_id"], cfg, sample

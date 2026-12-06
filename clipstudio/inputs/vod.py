@@ -19,8 +19,8 @@ from pathlib import Path
 from ..core import db as dbmod
 from ..core import ffmpeg
 from ..core import twitch
-from ..detect import audio_spike, scorer, viewer_clips
-from ..pipeline import Context, Source, clip_candidates, signal_series, store_candidates
+from ..detect import viewer_clips
+from ..pipeline import Context, Source, clip_candidates, find_all_candidates, store_candidates
 from ..watch.recorder import tool
 from .urls import ParsedURL
 
@@ -90,7 +90,8 @@ class YtDlp:
 
 
 def process_vod(ctx: Context, parsed: ParsedURL, language: str = "en", start: float | None = None,
-                end: float | None = None, downloader=None, helix=None, channel: str = "") -> list[dict]:
+                end: float | None = None, downloader=None, helix=None, channel: str = "",
+                finder: str | None = None, max_clips: int | None = None, progress=None) -> list[dict]:
     """Runs the audio-first VOD flow. Returns one dict per finished clip."""
     cfg, log = ctx.cfg, ctx.log
     dl = downloader or YtDlp()
@@ -103,9 +104,11 @@ def process_vod(ctx: Context, parsed: ParsedURL, language: str = "en", start: fl
     range_start = start or 0.0
 
     log(f"vod: downloading audio of '{info['title'][:60]}' ({info['duration'] / 60:.0f} min)")
+    (progress or (lambda *a: None))("downloading", 3, "downloading the audio")
     audio = dl.audio(parsed.url, folder, start, end)
     duration = ffmpeg.probe(str(audio))["duration"]
 
+    report = progress or (lambda *a: None)
     bucket = float(cfg.get("detect.bucket_seconds", 5))
     heat = None
     if parsed.platform == "twitch" and vod_id.isdigit() and (helix or twitch.has_credentials()):
@@ -115,12 +118,13 @@ def process_vod(ctx: Context, parsed: ParsedURL, language: str = "en", start: fl
             log(f"vod: {len(times)} viewer clip(s) found for this VOD")
         except twitch.TwitchError as e:
             log(f"vod: viewer clips unavailable ({e})")
-    scores, chat_z, audio_z, buckets = signal_series(cfg, ctx.profile, [], audio_spike.loudness_series(
-        str(audio), bucket), duration, heat)
-    candidates = scorer.find_candidates(scores, chat_z, audio_z, buckets, duration, cfg)
-    candidates = sorted(candidates, key=lambda c: c.score, reverse=True)[:int(cfg.get("vod.max_candidates", 12))]
-    for cand in candidates:                       # audio-local time -> VOD time
-        cand.start, cand.end, cand.peak = cand.start + range_start, cand.end + range_start, cand.peak + range_start
+    finder = finder or cfg.get("vod.moment_finder", "auto")
+    max_clips = int(max_clips or cfg.get("vod.max_clips", cfg.get("detect.shortlist_size", 3)))
+    candidates, words = find_all_candidates(ctx, str(audio), duration, [], finder, max_clips, ctx.profile,
+                                            offset=range_start, heat=heat, progress=progress)
+    candidates = sorted(candidates, key=lambda c: (c.cheap_score or 0, c.score), reverse=True)[
+        :int(cfg.get("vod.max_candidates", 12))]
+    for cand in candidates:
         cand.video, cand.offset = str(audio), range_start
     log(f"vod: {len(candidates)} candidate moment(s)")
 
@@ -138,4 +142,6 @@ def process_vod(ctx: Context, parsed: ParsedURL, language: str = "en", start: fl
         path = dl.section(parsed.url, a, b, folder / f"window_{int(a)}.mp4", height)
         cand.video, cand.offset = str(path), a
 
-    return clip_candidates(ctx, src, candidates, [], default_video=str(audio), fetch_video=fetch)
+    report("selecting", 55, f"choosing from {len(candidates)} candidate moments")
+    return clip_candidates(ctx, src, candidates, [], default_video=str(audio), fetch_video=fetch,
+                           words_cache=words, max_clips=max_clips, progress=progress)

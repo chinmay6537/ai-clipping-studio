@@ -13,6 +13,11 @@ you list).
 **Status:** works end to end; the Claude-powered steps need your own API key (see the setup guide).
 - **Live:** records several Twitch / Kick / YouTube Live streams at once, reads Twitch chat
   anonymously, detects moments and clips them in the background.
+- **Create clips** (dashboard's first tab): upload a video or a recorded livestream, or paste a
+  YouTube / Twitch / Kick link, pick the caption language and how many clips, and the studio does the
+  rest - transcribes it, finds the best moments from what is said *and* from loud / hype spikes, cuts
+  them to 9:16 with captions and a hook, and gives you previews and downloads (one by one or a zip).
+  A live-stream link is handed to the watcher, which clips it as moments happen.
 - **VODs:** any link yt-dlp understands, processed audio-first.
 - **Review dashboard** (laptop + phone): watch once, approve / reject, swap hooks, quick fixes,
   export packs with ready-to-paste captions per platform, campaign briefs, stream health.
@@ -82,6 +87,9 @@ so everything runs, but clip choice is much less smart.
 
 # While `watch` runs, paste more links from a second terminal (live or VOD):
 .venv/bin/python -m clipstudio add https://kick.com/someone --language hinglish
+
+# Easiest: open the dashboard, Create tab -> drop a video or paste a link -> download the clips
+.venv/bin/python -m clipstudio dashboard
 
 # Make clips from a VOD / past broadcast right now (a time range keeps downloads small)
 .venv/bin/python -m clipstudio vod https://www.twitch.tv/videos/1234567890 --start 1:00:00 --end 1:45:00

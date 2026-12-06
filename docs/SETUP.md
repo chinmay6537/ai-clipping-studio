@@ -72,6 +72,13 @@ so don't share it.
 - By default the studio clips any livestream: discovery takes the biggest live streams in every
   category (set `watch.categories` in `config.yaml` to a list of games to narrow it), and each stream
   uses its own game's profile. `--profile valorant` (or `gta6`, `gta5`) limits it to one game.
+- **Make clips from one video:** the **Create** tab. Drop a video file (up to 4 GB, `create.max_upload_gb`)
+  or paste a YouTube / Twitch / Kick link, choose the caption language and how many clips, and watch
+  the progress bar: downloading -> listening -> finding moments -> editing. Finished clips play right
+  there with **Download** buttons (and **Download all** as a zip); they are also in **Review** for
+  hook swaps, fixes and the posting queue. "Find moments by": *Auto* uses both what is said and loud
+  moments, *What's said* suits podcasts and talking videos, *Loud moments* suits gaming and reactions.
+  Jobs run one at a time in the background; closing the browser tab doesn't stop them.
 - Add a stream by hand: **Streams** tab -> paste the link. VODs work the same way (add a time range to
   keep downloads small).
 

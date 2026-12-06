@@ -11,6 +11,7 @@ python-dotenv
 pytest
 edge-tts
 fastapi
+python-multipart          # file uploads on the Create tab
 uvicorn
 google-api-python-client
 google-auth-oauthlib
